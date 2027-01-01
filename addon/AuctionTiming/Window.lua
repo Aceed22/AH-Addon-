@@ -129,6 +129,52 @@ PAGES.craft = { "Best crafts", "Interface\\Icons\\Trade_Alchemy", function()
   if #rows == 0 then list:Note("Nothing to show. Open each profession window once so the addon can save your recipes, press Sync, and give the app a moment to work out your crafts.") end
 end }
 
+-- your auctions ----------------------------------------------------------------
+PAGES.mine = { "My auctions", "Interface\\Icons\\INV_Misc_Coin_16", function()
+  local m = ns.mine
+  if not ns.On("auctionCheck") and m.state == "none" then list:Note("The auction check is off. You can turn it on in Settings, or open the auction house and check once from here.", C.ink) end
+  if ns.atAuction then
+    local busy = m.state == "loading" or m.state == "looking"
+    list:Row({ icon = "Interface\\Icons\\INV_Misc_Spyglass_03", title = busy and "Checking your auctions…" or "Check my auctions now", sub = busy and "Looks up each item’s lowest price" or "Compares each of them with the lowest price", onClick = not busy and ns.CheckAuctions or nil })
+  elseif m.state ~= "done" then list:Note("Open the auction house to see which of your auctions are undercut or have run out.", C.ink) return end
+  local groups = { relist = {}, hold = {}, wait = {}, ok = {} }
+  for _, r in ipairs(m.rows) do local kind, text, why = ns.Advice(r); table.insert(groups[kind], { r, text, why }) end
+  for _, g in ipairs({ { "relist", "Worth changing", C.hi }, { "hold", "Ran out, keep for now", C.sand }, { "wait", "Undercut, but wait", C.sand }, { "ok", "Fine as they are", C.good } }) do
+    if #groups[g[1]] > 0 then
+      list:Head(g[2], g[1] == "relist" and "Lowest prices are from just now" or "")
+      for _, x in ipairs(groups[g[1]]) do
+        local r = x[1]
+        list:Row({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = r.expired and "Ran out" or "Yours: " .. ns.Money(r.price) .. (r.low and " · lowest from others: " .. ns.Money(r.low) or ""), more = x[3] ~= "" and x[3] or nil, a = x[2], aColour = g[3],
+          b = r.left and ns.Left(r.left) .. " left" or "", hint = searchable() and "Click to search in Auctionator" or nil, onClick = searchable() and function() search({ { id = r.id, want = 1 } }) end or nil })
+      end
+    end
+  end
+  if #m.rows == 0 and m.state == "done" then list:Note("You have no auctions up, and none ran out in the last two days.", C.ink) end
+  if m.at and m.state == "done" then list:Note("Checked " .. ns.When(m.at) .. ". Expired auctions are counted when you open your mailbox.") end
+end }
+
+-- what you own -----------------------------------------------------------------
+PAGES.own = { "Sell or craft", "Interface\\Icons\\INV_Misc_Bag_08", function()
+  if noData() then return end
+  local craft, sell = {}, {}
+  for _, o in ipairs(ns.data.own or {}) do
+    local n = ns.Owned(o.i)
+    if n > 0 then
+      if o.a == "craft" and n >= o.q then
+        local k = math.min(o.k, math.floor(n / o.q + 1e-6)); local used = math.min(n, math.ceil(k * o.q - 1e-6))
+        if k >= 1 then craft[#craft + 1] = { (o.c - o.s) * used, { item = o.i, title = num(n) .. " × " .. ns.Name(o.i), sub = "Make " .. num(k) .. " × " .. ns.Name(o.p) .. ", using " .. num(used), more = "Worth " .. ns.Money(o.c) .. " each crafted, " .. ns.Money(o.s) .. " sold as it is", a = ns.Money((o.c - o.s) * used) .. " extra", aColour = C.good } } end
+      else
+        sell[#sell + 1] = { o.s * n, { item = o.i, title = num(n) .. " × " .. ns.Name(o.i), sub = (o.a == "vendor" and "Sell to any vendor" or "Auction house, " .. o.w) .. (o.a == "sell" and n > o.d and " · about " .. num(o.d) .. " a day" or ""), a = ns.Money(o.s * n), b = ns.Money(o.s) .. " each" } }
+      end
+    end
+  end
+  local function by(a, b) return a[1] > b[1] end
+  table.sort(craft, by); table.sort(sell, by)
+  if #craft + #sell == 0 then list:Note("Nothing to show. Visit your bank, press Sync, and give the app a moment to look through your items.", C.ink) return end
+  if #craft > 0 then list:Head("Worth more crafted", "Against selling it as it is"); for _, r in ipairs(craft) do list:Row(r[2]) end end
+  if #sell > 0 then list:Head("Worth more sold as it is", "After the cut and deposits"); for i = 1, math.min(60, #sell) do list:Row(sell[i][2]) end end
+end }
+
 -- recipes to learn -----------------------------------------------------------
 PAGES.learn = { "Recipes to learn", "Interface\\Icons\\INV_Scroll_03", function()
   if noData() then return end
@@ -199,7 +245,7 @@ PAGES.profit = { "Profit", "Interface\\Icons\\INV_Misc_Coin_02", function()
   list:Row({ icon = "Interface\\Icons\\INV_Misc_PocketWatch_02", title = span == 1 and "Last 24 hours" or "Last " .. span .. " days", sub = "Click to change", onClick = function() span = span == 1 and 7 or span == 7 and 30 or 1; ns.Changed() end })
   if not ns.On("trackProfit") then list:Note("Profit tracking is off. You can turn it on in Settings.", C.ink) end
   if #rows == 0 then list:Note("Nothing sold in this time. Sales are counted when you open a mailbox with the auction mail in it.", C.ink) return end
-  list:Row({ icon = "Interface\\Icons\\INV_Misc_Coin_01", title = "Profit on what you sold", sub = ("Sales %s, cut %s"):format(ns.Money(sum.sales), ns.Money(sum.cut)), a = ns.Money(sum.profit), aColour = sum.profit >= 0 and C.good or C.hi, b = "spent " .. ns.Money(sum.spent) })
+  list:Row({ icon = "Interface\\Icons\\INV_Misc_Coin_01", title = "Profit on what you sold", sub = ("Sales %s, cut %s"):format(ns.Money(sum.sales), ns.Money(sum.cut)) .. ((sum.lost or 0) > 0 and ", lost deposits " .. ns.Money(sum.lost) or ""), a = ns.Money(sum.profit), aColour = sum.profit >= 0 and C.good or C.hi, b = "spent " .. ns.Money(sum.spent) })
   list:Head("By item", "You got, after the cut")
   for _, r in ipairs(rows) do
     local p = r.cost and r.net - r.cost
@@ -214,6 +260,7 @@ local OPTIONS = {
   { "tooltips", "Add lines to item tooltips", "Turns all of the lines below on or off" },
   { "tipDays", "Best time to buy and sell" }, { "tipPrices", "Price now and good prices" }, { "tipCraft", "Craft profit and who can make it" }, { "tipOwned", "How many you own, by character" },
   { "Auction house and mail" },
+  { "auctionCheck", "Check my auctions when I open the auction house", "Shows which are undercut or ran out, and what to do about each" },
   { "openAtAuction", "Open the shopping list at the auction house", "Only when something is due to buy" }, { "trackProfit", "Track profit from auction mail", "Counts sales and purchases when you open a mailbox" },
   { "scanBags", "Save what is in your bags and bank", "So plans skip materials you already own" },
   { "Messages" },
@@ -244,7 +291,7 @@ end
 PAGES.settings = { "Settings", "Interface\\Icons\\INV_Misc_Gear_01" }
 
 -- window ---------------------------------------------------------------------
-local ORDER = { "plan", "shop", "craft", "learn", "cd", "items", "profit", "settings" }
+local ORDER = { "plan", "shop", "mine", "own", "craft", "learn", "cd", "items", "profit", "settings" }
 function ns.Refresh()
   if not win or not win:IsShown() then return end
   for k, b in pairs(tabs) do b.back:SetAlpha(k == page and 1 or 0); b.text:SetTextColor(unpack(k == page and C.sand or C.ink)) end

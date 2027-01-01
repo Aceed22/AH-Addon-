@@ -56,23 +56,23 @@ function push(now){if(!D)return Promise.resolve();clearTimeout(pushT);return new
 async function exportData(){
   if(!M||!dk.addon)return {skipped:1};const m=M,my=++pushing,items={},recipes={};let n=0;
   for(const x of M.it.values()){if(++n%150===0){await new Promise(r=>setTimeout(r));if(M!==m||my!==pushing)return {skipped:1}}
-    const o=items[x.id]={n:x.name,p:Math.round(x.mkt)},F=liquid(x)||x.sold>=5||watch.includes(x.id)?flip(x.id):null;if(!F)continue;
+    const o=items[x.id]={n:x.name,p:Math.round(x.mkt),...(x.sold>=1?{v:Math.round(x.sold*M.size)||1}:{}),...(VENDOR[x.id]==null?{u:1}:{})},F=liquid(x)||x.sold>=5||watch.includes(x.id)?flip(x.id):null;if(!F)continue;
     const h=M.hours.get(x.id),a=h&&bestTime(nextDay(F.t.buy),h,'buy'),b=h&&bestTime(nextDay(F.t.sell),h,'sell');
     o.b=a?a.txt:wn(F.t.buy);o.s=b?b.txt:wn(F.t.sell);o.lo=Math.round(F.cost);o.hi=Math.round(F.sale)}
   for(const r of RC.recipes)if(r.product&&r.spell&&M.it.has(r.product))recipes[r.spell]={p:r.product,q:r.qty,r:r.reagents.flat(),n:r.name,f:r.profession,...(COOL[r.name]?{c:COOL[r.name]}:{}),...(r.tool?{t:r.tool,k:r.skill}:{}),...stationFor(r)};
   const best=ranked(false).filter(P=>!hiddenCraft(P)&&P.profit>0&&P.r.spell).sort((a,b)=>b.profit*b.n-a.profit*a.n).slice(0,40).map(P=>({s:P.r.spell,p:Math.round(P.profit),n:P.n,...(P.vol.guess?{}:{v:Math.max(.1,+P.vol.day.toFixed(1))}),...(P.subs.length?{m:P.subs.map(s=>s.id)}:{}),b:P.mt&&P.mt.level!=='weak'?wn(P.mt.buy):'any day',t:P.pt&&P.pt.level!=='weak'?wn(P.pt.sell):'any day'}));
-  return D.write({v:1,made:M.ts,house:S.faction==='neutral'?'Neutral':facName(),zone:zname(),cut:M.cut,items,recipes,best,learn:learnOut(),watch,...(myPlan&&myPlan.house===S.region+M.house?{plan:myPlan}:{})})}
+  return D.write({v:1,made:M.ts,house:S.faction==='neutral'?'Neutral':facName(),zone:zname(),cut:M.cut,items,recipes,best,learn:learnOut(),own:ownOut(),hrs:listHours(),watch,...(myPlan&&myPlan.house===S.region+M.house?{plan:myPlan}:{})})}
 
 // Profit from the auction mail the addon read.
 function profitOf(since){
-  const paid=new Map(),made=new Map(),rows=new Map(),z={sales:0,cut:0,spent:0,known:0,cost:0};const idOf=q=>q.id||(M.byName??=new Map(M.names.map(x=>[x.name,x.id]))).get(q.name);
+  const paid=new Map(),made=new Map(),rows=new Map(),z={sales:0,cut:0,spent:0,known:0,cost:0,lost:0};const idOf=q=>q.id||(M.byName??=new Map(M.names.map(x=>[x.name,x.id]))).get(q.name);
   const L=k=>(dk.saves||[]).flatMap(s=>Object.values(s.db?.[k]||{}));
   for(const b of L('buys')){const i=idOf(b);if(i){const a=paid.get(i)||[0,0];a[0]+=b.n;a[1]+=b.gold;paid.set(i,a)}if(b.t>=since)z.spent+=b.gold}
   for(const s of dk.saves||[])for(const k in s.db?.crafted||{}){const r=RC.recipes.find(q=>q.spell===+k);if(r)made.set(r.product,r)}
   const each=i=>{const a=paid.get(i);return a?a[1]/a[0]:null},cost=(i,d=0)=>{const r=d<6?made.get(i):null;if(!r)return each(i);let t=0;for(const [m,q] of r.reagents){const p=each(m)??cost(m,d+1)??M.it.get(m)?.mkt;if(p==null)return null;t+=p*q}return t/r.qty};
   for(const s of L('sales'))if(s.t>=since){const i=idOf(s),k=i||s.name,r=rows.get(k)||{id:i,name:s.name,n:0,net:0};r.n+=s.n;r.net+=s.gold-s.cut;rows.set(k,r);z.sales+=s.gold;z.cut+=s.cut}
   for(const r of rows.values()){const c=r.id?cost(r.id):null;if(c!=null){r.cost=c*r.n;z.cost+=r.cost;z.known+=r.net}}
-  z.profit=z.known-z.cost;return {rows:[...rows.values()].sort((a,b)=>b.net-a.net),z}}
+  for(const e of L('expired'))if(e.t>=since)z.lost+=e.dep||0;z.profit=z.known-z.cost-z.lost;return {rows:[...rows.values()].sort((a,b)=>b.net-a.net),z}}
 
 let pspan=7;
 function viewChars(){
@@ -87,18 +87,19 @@ function viewChars(){
    <p><label class="chk"><input type="checkbox" id="co" ${cc.only?'checked':''}> Only suggest crafts these characters know</label><br><label class="chk"><input type="checkbox" id="cw" ${cc.own?'checked':''}> Take materials I already own off the shopping list</label></p>
    <p class="cap">Plans add your ticked characters together. Two alchemists who know Transmute: Arcanite count as twice the bars. Plans for ${esc(facName())} leave out characters on the other faction. Recipes, bags and cooldowns update each time you press Sync in the game or log out.</p>`:''}
   <h2 class="gap">Sales and profit</h2>${rows.length||L0()?`<p><label class="num">Show <select id="pw"><option value="1">the last day</option><option value="7">the last 7 days</option><option value="30">the last 30 days</option><option value="0">everything saved</option></select></label></p>`:''}
-  ${rows.length?`<section class="craft"><div class="sum"><div><span>Profit on what you sold</span><strong class="${z.profit<0?'dn':'upp'}">${gold(z.profit)}</strong><dl class="bill"><dt>Sales</dt><dd>${gold(z.sales)}</dd><dt>Auction house cut</dt><dd>${gold(-z.cut)}</dd><dt>What those items cost you</dt><dd>${gold(-z.cost)}</dd></dl></div><div><span>Spent at the auction house</span><strong>${gold(z.spent)}</strong><small>Some of it may still be in your bags</small></div></div>
+  ${rows.length?`<section class="craft"><div class="sum"><div><span>Profit on what you sold</span><strong class="${z.profit<0?'dn':'upp'}">${gold(z.profit)}</strong><dl class="bill"><dt>Sales</dt><dd>${gold(z.sales)}</dd><dt>Auction house cut</dt><dd>${gold(-z.cut)}</dd><dt>What those items cost you</dt><dd>${gold(-z.cost)}</dd>${z.lost?`<dt>Deposits lost</dt><dd>${gold(-z.lost)}</dd>`:''}</dl></div><div><span>Spent at the auction house</span><strong>${gold(z.spent)}</strong><small>Some of it may still be in your bags</small></div></div>
    <div class="scroll"><table class="stack"><thead><tr><th>Item</th><th>Sold</th><th>You got</th><th>Cost you</th><th>Profit</th></tr></thead><tbody>${rows.slice(0,50).map(r=>`<tr><td class="name" data-l="Item">${r.id&&M.it.has(r.id)?il(r.id,r.name):esc(r.name||'?')}</td><td data-l="Sold">${r.n.toLocaleString()}</td><td data-l="You got">${gold(r.net)}</td><td data-l="Cost you">${r.cost==null?'Not known':gold(r.cost)}</td><td data-l="Profit">${r.cost==null?'–':`<b class="${r.net<r.cost?'':'gd'}">${gold(r.net-r.cost)}</b>`}</td></tr>`).join('')}</tbody></table></div>
-   <p class="cap">Cost is the average you paid for the item or its materials. Materials you gathered count at today’s price. Items with no known cost are left out of the profit, and so are listing deposits and crafting tables.</p></section>`:'<p>No sales in this time. The addon counts them by itself when you open a mailbox with auction mail in it, so there is nothing to type in.</p>'}
+   <p class="cap">Cost is the average you paid for the item or its materials. Materials you gathered count at today’s price. Items with no known cost are left out of the profit, and so are crafting tables. Lost deposits count from when the addon first sees you list an item.</p></section>`:'<p>No sales in this time. The addon counts them by itself when you open a mailbox with auction mail in it, so there is nothing to type in.</p>'}
+  ${CH.length?ownTable():''}
   <h2 class="gap">Updates</h2><p>New patch notes and fixes come as a small update file, so you don’t need to install the app again.</p><button class="btn" id="uf">Load an update file</button> <span id="uo" role="status"></span>`;
   $('uf').onclick=async()=>{const r=await D.update();if(r?.error&&$('uo'))$('uo').textContent=r.error};
   const busy=async(b,t,f)=>{b.disabled=true;$('am').textContent=t;const r=await f();if(r?.state){readSaves(r.state);resetPlans();viewChars()}$('am').textContent=r?.message||r?.error||'';if(dk.addon)push(1)};
   if($('ai'))$('ai').onclick=e=>busy(e.target,'Installing…',D.install);
   $('af').onclick=e=>busy(e.target,'',D.choose).finally(()=>{if($('af'))$('af').disabled=false});
   if($('co'))$('co').onchange=e=>{cc.only=e.target.checked;saveChars()};if($('cw'))$('cw').onchange=e=>{cc.own=e.target.checked;saveChars()};
-  if($('pw')){$('pw').value=pspan;$('pw').onchange=e=>{pspan=+e.target.value;viewChars()}}}
+  if($('cl'))$('cl').onchange=e=>{cc.learn=e.target.checked;saveChars()};if($('pw')){$('pw').value=pspan;$('pw').onchange=e=>{pspan=+e.target.value;viewChars()}}}
 const L0=()=>(dk.saves||[]).some(s=>Object.keys(s.db?.sales||{}).length);
 
 // ---------- start ----------
-if(!D&&S.tab==='chars')S.tab='item';
-if(D){document.querySelector('[data-t=chars]').hidden=false;const got=st=>{readSaves(st);resetPlans();if(M){if(!document.activeElement?.matches('input,select'))render();push()}};D.onState(got);D.state().then(got).finally(boot)}else boot();
+if(!D&&(S.tab==='chars'||S.tab==='own'))S.tab='item';
+if(D){for(const k of['chars','own'])document.querySelector(`[data-t=${k}]`).hidden=false;const got=st=>{readSaves(st);resetPlans();if(M){if(!document.activeElement?.matches('input,select'))render();push()}};D.onState(got);D.state().then(got).finally(boot)}else boot();

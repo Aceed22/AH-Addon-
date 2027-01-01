@@ -145,7 +145,8 @@ function plan(id,use){
   const f=missing.length||!w?null:weekday(M.days,sum,[...br]),mt=f?pickDays(f,prior.map(v=>v/w),canPlay()):null,pt=timing(id);
   const lvl=missing.length?null:w?levelNow(sum,mt):nowc,plv=levelNow(prices(id)||[],pt)??x.mkt;
   const eb=mt&&mt.level!=='weak'?Math.exp(mt.e[mt.buy]):1,es=pt&&pt.level!=='weak'?Math.exp(pt.e[pt.sell]):1;
-  return {x,c,r,rs,mats,missing,subs,mt,pt,sum,cut:M.cut,cost:lvl==null?null:lvl*eb,sale:plv*es,net:plv*es*(1-M.cut),nowc:missing.length?null:nowc,nowNet:x.mkt*(1-M.cut),cool:COOL[r.name]}}
+  const sale=plv*es*priceOf(x),cut=cutFor(x,false,sale);
+  return {x,c,r,rs,mats,missing,subs,mt,pt,sum,base:M.cut,cut,cost:lvl==null?null:lvl*eb,sale,net:sale*(1-cut),nowc:missing.length?null:nowc,nowNet:x.mkt*(1-cutFor(x,false,x.mkt)),cool:COOL[r.name]}}
 
 // The same craft, bought here and sold at the neutral auction house.
 const NMIN=5;
@@ -153,10 +154,10 @@ function toNeutral(P,N){
   if(!P||!N?.now)return null;
   const x=P.x,full=N.p.slice(0,M.N),f=weekday(M.days,full,breaks(x)),pt=f?pickDays(f,priorOf(x.g),canPlay()):null,ok=pt&&pt.level!=='weak',now=N.now.mkt;
   // Never plan on more than today's neutral price supports.
-  const sale=Math.min(levelNow(full,pt)??now,now/(ok?Math.exp(pt.e[wdOf(today0())]):1))*(ok?Math.exp(pt.e[pt.sell]):1);
-  const Q={...P,pt,cut:.15,sale,net:sale*.85,nowNet:now*.85,N,home:P.net,past:[]},mk=P.mt&&P.mt.level!=='weak',b=buyAt(Q),e=sellAt(Q,b),hold=e==null?0:Math.round((e-(b??today0()))/DAY);
+  const sale=Math.min(levelNow(full,pt)??now,now/(ok?Math.exp(pt.e[wdOf(today0())]):1))*(ok?Math.exp(pt.e[pt.sell]):1)*priceOf(x,true,N),cut=cutFor(x,true,sale);
+  const Q={...P,pt,base:.15,cut,sale,net:sale*(1-cut),nowNet:now*(1-cut),N,home:P.net,past:[]},mk=P.mt&&P.mt.level!=='weak',b=buyAt(Q),e=sellAt(Q,b),hold=e==null?0:Math.round((e-(b??today0()))/DAY);
   Q.seen=full.slice(-14).filter(v=>v!=null).length;Q.weekly=mk||ok;
-  for(let i=Math.max(0,M.N-42);i+hold<M.N;i++){if(mk?wdOf(M.days[i])!==P.mt.buy:ok&&wdOf(M.days[i+hold])!==pt.sell)continue;const c=P.sum[i],v=full[i+hold];if(c!=null&&v)Q.past.push(v*.85-c)}
+  for(let i=Math.max(0,M.N-42);i+hold<M.N;i++){if(mk?wdOf(M.days[i])!==P.mt.buy:ok&&wdOf(M.days[i+hold])!==pt.sell)continue;const c=P.sum[i],v=full[i+hold];if(c!=null&&v)Q.past.push(v*(1-cut)-c)}
   Q.wins=Q.past.filter(v=>v>0).length;return Q}
 
 // Best recipe per item for one profession. Skips items that hardly sell and prices far above what buyers pay.
@@ -185,23 +186,26 @@ function craftRank(prof,all,ok=knows){
 // The price source has no sales by weekday, and none at all for neutral, where its size against the other houses stands in.
 function crowd(x,wd){const h=M.hist[x.id];if(wd==null||!h)return 1;let a=0,n=0,b=0,k=0;for(let i=Math.max(0,M.N-42);i<M.N;i++){const q=h[i]?.[M.qy];if(q==null)continue;a+=q;n++;if(wdOf(M.days[i])===wd){b+=q;k++}}
   return k>=3&&a?Math.min(2,Math.max(1,b/k/(a/n))):1}
-function volume(x,wd,neu,step=1){const guess=!!neu||S.faction==='neutral',day=x.sold*(neu?M.nsize:M.size),rate=Math.min(1,x.rate??.5),busy=neu?1:crowd(x,wd);let n=day*.25*rate/busy;
-  if(n<step&&day>=step)n=step;return {day,rate,busy,guess,n:neu?Math.min(n,neu.now.qty*.3):n}}
+function volume(x,wd,neu,step=1){const guess=!!neu||S.faction==='neutral',day=x.sold*(neu?M.nsize:M.size),rate=rateOf(x,neu),own=ownOf(x,neu,neu),busy=neu?1:crowd(x,wd);let n=day*.25*rate/busy;
+  if(n<step&&day>=step)n=step;
+  // You have sold more than that in a day yourself, with few left over: trust it, and try a little more.
+  if(own&&own.fail<=own.sold*.25&&own.best*1.25>n)n=own.best*1.25;
+  return {day,rate,busy,guess,own,n:neu?Math.min(n,neu.now.qty*.3):n}}
 const steady=t=>t&&t.level!=='weak'?t.sell:null,many=v=>v<10?String(+v.toFixed(1)):Math.round(v).toLocaleString();
-const soldCell=v=>v.guess?'Not known':`About ${many(v.day)}<br><small>${Math.round(v.rate*100)}% of auctions sell</small>`;
+const soldCell=v=>v.guess?v.own?`You sold ${v.own.best.toLocaleString()} in a day<br><small>${v.own.sold} of ${v.own.sold+v.own.fail} auctions</small>`:'Not known':`About ${many(v.day)}<br><small>${Math.round(v.rate*100)}% of auctions sell</small>`;
 const VOL=ne=>ne?'The price source has no sales figures for neutral, so amounts there are a cautious guess from sales elsewhere.':`Amounts count on no more than a quarter of a day’s sales, and less when many auctions expire or that weekday is crowded. Slow sellers are limited to one. “Sold a day” is the region’s average${M.size<.95?', lowered because your auction house is smaller than most':''}. There are no sales figures for single weekdays or for your auction house alone.`;
 const volWarn=(n,v,what)=>n>Math.max(1,v.n)?(v.guess?`Nothing shows how fast ${what} sells at neutral. About ${Math.max(1,Math.floor(v.n)).toLocaleString()} at a time is a cautious guess.`:`About ${many(v.day)} sell a day, shared between all sellers. Count on selling about ${Math.max(1,Math.floor(v.n)).toLocaleString()} in one day, so ${n.toLocaleString()} would take several days.`):null;
 
 // ---------- buy, hold, sell ----------
 // Replays the plan on the real past prices, trend and hotfixes included.
-function replay(id,buy,sell){
+function replay(id,buy,sell,cut){
   const p=prices(id),out=[],hold=(sell-buy+7)%7;
-  for(let i=0;i+hold<M.N;i++)if(wdOf(M.days[i])===buy&&p[i]&&p[i+hold])out.push({ts:M.days[i],b:p[i],s:p[i+hold],r:p[i+hold]*(1-M.cut)/p[i]-1});
+  for(let i=0;i+hold<M.N;i++)if(wdOf(M.days[i])===buy&&p[i]&&p[i+hold])out.push({ts:M.days[i],b:p[i],s:p[i+hold],r:p[i+hold]*(1-cut)/p[i]-1});
   return out.slice(-6)}
 function flip(id){
   const t=timing(id),p=prices(id);if(!t||t.level==='weak')return null;
-  const l=levelNow(p,t),cost=l*Math.exp(t.e[t.buy]),sale=l*Math.exp(t.e[t.sell]);
-  return {t,cost,sale,profit:sale*(1-M.cut)-cost,rate:sale*(1-M.cut)/cost-1,even:cost/(1-M.cut),hold:(t.sell-t.buy+7)%7,past:replay(id,t.buy,t.sell)}}
+  const l=levelNow(p,t),cost=l*Math.exp(t.e[t.buy]),x=M.it.get(id),sale=l*Math.exp(t.e[t.sell])*priceOf(x),cut=cutFor(x,false,sale);
+  return {t,cost,sale,cut,profit:sale*(1-cut)-cost,rate:sale*(1-cut)/cost-1,even:cost/(1-cut),hold:(t.sell-t.buy+7)%7,past:replay(id,t.buy,t.sell,cut)}}
 
 // ---------- ranking ----------
 // Easy to trade, 2% or more after the cut, and paid in at least 60% of recent weeks. Best return first.
@@ -216,12 +220,14 @@ function rankTest(){
   const m=M,N=m.N,days=m.days,fit=m.fit,prior=m.prior,res=[],all=[];
   try{for(const back of[22,18,14,10]){const cut=N-back;if(cut<35)continue;
     m.N=cut;m.days=days.slice(0,cut);m.fit=new Map();m.prior=new Map();
-    const real=(id,F)=>{let i=cut;while(wdOf(days[i])!==F.t.buy)i++;const h=m.hist[id],a=h[i]?.[m.mk],b=h[i+F.hold]?.[m.mk];return i+F.hold<N&&a&&b?b*(1-m.cut)/a-1:null};
+    const real=(id,F)=>{let i=cut;while(wdOf(days[i])!==F.t.buy)i++;const h=m.hist[id],a=h[i]?.[m.mk],b=h[i+F.hold]?.[m.mk];return i+F.hold<N&&a&&b?b*(1-F.cut)/a-1:null};
     const list=ranking().slice(0,15),top=new Set(list.map(o=>o.x.id));
     for(const o of list){const v=real(o.x.id,o.F);if(v!=null)res.push(v)}
     for(const x of m.it.values())if(!top.has(x.id)&&liquid(x)){const F=flip(x.id),v=F&&real(x.id,F);if(v!=null&&F)all.push(v)}
   }}finally{m.N=N;m.days=days;m.fit=fit;m.prior=prior}
   return res.length>=20?{n:res.length,win:res.filter(v=>v>0).length,mid:median(res),base:all.length?all.filter(v=>v>0).length/all.length:null}:null}
+
+const depRow=v=>v>=1?`<dt>Deposits on auctions that don’t sell</dt><dd>${gold(-v)}</dd>`:'';
 
 // ---------- dates ----------
 const today0=()=>Math.floor(Date.now()/1000/DAY)*DAY;
@@ -262,7 +268,7 @@ function tip(t,x,y){const e=$('tip');e.hidden=!t;if(t){e.textContent=t;e.style.l
 function render(){
   if(!M)return;save('settings',{region:S.region,set:S.set,faction:S.faction,item:S.item,tab:S.tab,zone:S.zone});
   for(const b of document.querySelectorAll('[role=tab]')){const on=b.dataset.t===S.tab;b.setAttribute('aria-selected',on);$('p-'+b.dataset.t).hidden=!on}
-  $('wc').textContent=watch.length;({item:viewItem,watch:viewWatch,rank:viewRank,best:viewBest,plan:viewPlan,news:viewNews,learn:viewLearn,chars:viewChars})[S.tab]()}
+  $('wc').textContent=watch.length;({item:viewItem,watch:viewWatch,rank:viewRank,best:viewBest,plan:viewPlan,news:viewNews,learn:viewLearn,own:viewOwn,chars:viewChars})[S.tab]()}
 const open=id=>{S.item=+id;S.tab='item';render();scrollTo(0,0)};
 const il=(id,name)=>`<button class="il" data-open="${id}">${esc(name)}</button>`;
 
@@ -312,14 +318,14 @@ function viewNeutral(id){
 
 // Buy in one house, sell in the other. back=true is neutral to faction.
 function route(id,N,nt,back){
-  const pf=prices(id),pn=N.p.slice(0,M.N),ft=timing(id),[pa,ta,pb,tb,cut]=back?[pn,nt,pf,ft,M.cut]:[pf,ft,pn,nt,.15];
+  const pf=prices(id),pn=N.p.slice(0,M.N),ft=timing(id),[pa,ta,pb,tb]=back?[pn,nt,pf,ft]:[pf,ft,pn,nt];
   const ok=t=>t&&t.level!=='weak',la=levelNow(pa,ta);let lb=levelNow(pb,tb);if(!la||!lb)return null;
   // If the selling price has already slipped below the last few days, plan on the lower one.
   const nowB=back?M.it.get(id).mkt:N.now.mkt;lb=Math.min(lb,nowB/(ok(tb)?Math.exp(tb.e[wdOf(today0())]):1));
-  const sa=ok(ta),sb=ok(tb),cost=la*(sa?Math.exp(ta.e[ta.buy]):1),sale=lb*(sb?Math.exp(tb.e[tb.sell]):1);
+  const sa=ok(ta),sb=ok(tb),cost=la*(sa?Math.exp(ta.e[ta.buy]):1),sale=lb*(sb?Math.exp(tb.e[tb.sell]):1)*priceOf(M.it.get(id),!back,N),cut=cutFor(M.it.get(id),!back,sale);
   const bd=sa?nextDay(ta.buy):today0(),sd=sb?nextDay(tb.sell,bd):bd,hold=Math.round((sd-bd)/DAY),past=[];
   for(let i=Math.max(0,M.N-42);i+hold<M.N;i++){if(sa?wdOf(M.days[i])!==ta.buy:sb&&wdOf(M.days[i+hold])!==tb.sell)continue;if(pa[i]&&pb[i+hold])past.push({ts:M.days[i],b:pa[i],s:pb[i+hold],r:pb[i+hold]*(1-cut)/pa[i]-1})}
-  return {cost,sale,cut,sa,sb,ta,tb,bd,sd,hold,past,weekly:sa||sb,rate:sale*(1-cut)/cost-1,profit:sale*(1-cut)-cost,even:cost/(1-cut)}}
+  return {cost,sale,cut,base:back?M.cut:.15,sa,sb,ta,tb,bd,sd,hold,past,weekly:sa||sb,rate:sale*(1-cut)/cost-1,profit:sale*(1-cut)-cost,even:cost/(1-cut)}}
 function viewRoute(){
   const el=$('nplan'),q=M.route,id=S.item;if(!el||!q||q.id!==id)return;
   const x=M.it.get(id),c=routes[id]??={n:10,back:false},side=S.faction==='horde'?'Horde':'Alliance',at=v=>v==='neutral'?'at neutral':'on '+v,[A,B]=c.back?['neutral',side]:[side,'neutral'],R=route(id,q.N,q.t,c.back);
@@ -327,7 +333,7 @@ function viewRoute(){
   el.innerHTML=head;$('rd').value=c.back?'1':'';$('rd').onchange=e=>{c.back=!!e.target.value;keep();viewRoute()};
   if(!R){$('rbody').innerHTML='<p>There are too few neutral prices to plan this yet.</p>';return}
   const wins=R.past.filter(p=>p.r>0).length,n0=R.past.length,mid=n0?median(R.past.map(p=>p.r)):0,good=R.rate>=.02&&n0>=3&&wins>n0/2,h=!c.back&&M.hours.get(id),unit=R.weekly?'weeks':'days';
-  const bt=R.sa&&h?bestTime(R.bd,h,'buy'):null,stockA=c.back?q.N.now.qty:x.qty,stockB=c.back?x.qty:q.N.now.qty,cutp=Math.round(R.cut*100);
+  const bt=R.sa&&h?bestTime(R.bd,h,'buy'):null,stockA=c.back?q.N.now.qty:x.qty,stockB=c.back?x.qty:q.N.now.qty,cutp=Math.round(R.base*100);
   const body=()=>{const n=c.n,warn=[],gross=R.sale*n;
     if(n>stockA*.3)warn.push(`Only ${stockA.toLocaleString()} are listed ${A==='neutral'?'at neutral':'on '+A}, so buying ${n.toLocaleString()} will push your price up.`);
     if(!c.back&&n>Math.max(3,stockB*.5))warn.push(`Neutral has ${stockB.toLocaleString()} listed. Adding ${n.toLocaleString()} could take a long time to sell or force the price down.`);
@@ -336,7 +342,7 @@ function viewRoute(){
     <ol class="steps"><li><b>Buy ${at(A)} ${R.sa?wn(R.ta.buy):'any day'}</b><span>${R.sa?(bt?`<b class="tm">${bt.txt}</b><br>`:'')+span(R.bd)+'. ':'No steady cheap day. '}Aim for ${gold(R.cost)} each or less.</span><strong>${gold(R.cost*n)}</strong></li>
     <li><b>${R.hold?`Hold about ${R.hold} day${R.hold>1?'s':''}`:'Move them across'}</b><span>${c.back?`Collect them from the neutral auction house, then list on ${side}.`:'Take them to the neutral auction house in Booty Bay, Gadgetzan or Everlook.'} You break even at ${gold(R.even)} each.</span><strong></strong></li>
     <li><b>Sell ${B==='neutral'?'at neutral':'on '+B} ${R.sb?wn(R.tb.sell):R.hold?'':'when you get there'}</b><span>${R.sb?span(R.sd)+'. ':'No steady best day. '}Expect about ${gold(R.sale)} each.</span><strong>${gold(gross)}</strong></li></ol>
-    <div class="sum"><div><span>Total profit for ${n.toLocaleString()}, after the auction cut</span><strong class="${R.profit<0?'dn':'upp'}">${gold(R.profit*n)}</strong><dl class="bill"><dt>Sales</dt><dd>${gold(gross)}</dd><dt>Auction house cut (${cutp}%)</dt><dd>${gold(-gross*R.cut)}</dd><dt>What you paid</dt><dd>${gold(-R.cost*n)}</dd><dt>Profit each</dt><dd>${gold(R.profit)}</dd></dl></div>
+    <div class="sum"><div><span>Total profit for ${n.toLocaleString()}, after the auction cut</span><strong class="${R.profit<0?'dn':'upp'}">${gold(R.profit*n)}</strong><dl class="bill"><dt>Sales</dt><dd>${gold(gross)}</dd><dt>Auction house cut (${cutp}%)</dt><dd>${gold(-gross*R.base)}</dd>${depRow(gross*(R.cut-R.base))}<dt>What you paid</dt><dd>${gold(-R.cost*n)}</dd><dt>Profit each</dt><dd>${gold(R.profit)}</dd></dl></div>
     <div><span>If you had done this ${R.weekly?`in the last ${n0} weeks`:`on each of the last ${n0} days`}</span><strong>${n0?`${wins} of ${n0} made gold`:'No history yet'}</strong><small>${n0?`Middle result ${pct(mid)}, worst ${pct(Math.min(...R.past.map(p=>p.r)))}. Assumes everything sold at the asking price.`:''}</small></div></div>
     ${warn.length?`<ul class="warn">${warn.map(w=>`<li>${w}</li>`).join('')}</ul>`:''}`};
   body();
@@ -348,7 +354,7 @@ function viewFlip(id){
     el.innerHTML=`<section class="craft"><h3 class="ph">Buy, hold and sell plan</h3><p>${esc(x.name)} has no weekday pattern steady enough to name a buy day and a sell day. ${ok?`Go by price instead: over the last two weeks, buying at <b>${gold(lo)}</b> or less and selling at <b>${gold(hi)}</b> or more would leave about ${pct(hi*(1-M.cut)/lo-1)} after the ${M.cut*100}% cut. It is ${gold(x.mkt)} now.`:`Its price hasn’t moved enough in the last two weeks to cover the ${M.cut*100}% auction cut, so holding it isn’t worth it.`}</p></section>`;return}
   const {t,past}=F,bd=nextDay(t.buy),sd=nextDay(t.sell,bd+DAY);
   // If the only hours they can reach are worse than the day's average, plan on that.
-  if(play.on&&hu){const a=bestTime(bd,h,'buy'),z=bestTime(sd,h,'sell'),ef=q=>q?h.e[local(q.t).getUTCHours()]:0;F.cost*=Math.exp(Math.max(0,ef(a)));F.sale*=Math.exp(Math.min(0,ef(z)));F.profit=F.sale*(1-M.cut)-F.cost;F.rate=F.profit/F.cost;F.even=F.cost/(1-M.cut)}
+  if(play.on&&hu){const a=bestTime(bd,h,'buy'),z=bestTime(sd,h,'sell'),ef=q=>q?h.e[local(q.t).getUTCHours()]:0;F.cost*=Math.exp(Math.max(0,ef(a)));F.sale*=Math.exp(Math.min(0,ef(z)));F.cut=cutFor(x,false,F.sale);F.profit=F.sale*(1-F.cut)-F.cost;F.rate=F.profit/F.cost;F.even=F.cost/(1-F.cut)}
   const hold=Math.round((sd-bd)/DAY),wins=past.filter(q=>q.r>0).length,mid=past.length?median(past.map(q=>q.r)):0,good=F.rate>=.02&&wins>past.length/2;
   const when=(ts,k)=>{const b=bestTime(ts,h,k);return `<b class="tm">${b?b.txt:play.on?'Any time you’re on':ts===today0()?'Any time from now':'Any time in this window'}</b>`};
   // What the play hours cost, and the one way round it: an auction can be listed for up to 24 hours.
@@ -364,11 +370,11 @@ function viewFlip(id){
   <li><b>Hold about ${hold} day${hold>1?'s':''}</b><span>You break even at ${gold(F.even)} each. Check “Swings and news” for a new hotfix before you sell.</span><strong></strong></li>
   <li><b>Sell ${wn(t.sell)}</b><span>${when(sd,'sell')}<br>${span(sd)}. Expect about ${gold(F.sale)} each.${miss(sd,'sell')}</span><strong>${gold(gross)}</strong></li></ol>
   <div class="sum"><div><span>Total profit for ${n.toLocaleString()}, after the auction cut</span><strong class="${F.profit<0?'dn':'upp'}">${gold(F.profit*n)}</strong>
-  <dl class="bill"><dt>Sales</dt><dd>${gold(gross)}</dd><dt>Auction house cut (${M.cut*100}%)</dt><dd>${gold(-cut)}</dd><dt>What you paid</dt><dd>${gold(-paid)}</dd><dt>Profit each</dt><dd>${gold(F.profit)}</dd></dl></div>
+  <dl class="bill"><dt>Sales</dt><dd>${gold(gross)}</dd><dt>Auction house cut (${M.cut*100}%)</dt><dd>${gold(-cut)}</dd>${depRow(gross*(F.cut-M.cut))}<dt>What you paid</dt><dd>${gold(-paid)}</dd><dt>Profit each</dt><dd>${gold(F.profit)}</dd></dl></div>
   <div><span>If you had done this in the last ${past.length} weeks</span><strong>${wins} of ${past.length} made gold</strong><small>Middle result ${pct(mid)}, worst ${pct(Math.min(...past.map(q=>q.r)))}</small></div></div>
   ${warn.length?`<ul class="warn">${warn.map(w=>`<li>${w}</li>`).join('')}</ul>`:''}
   <details><summary>Week by week</summary><div class="scroll"><table><thead><tr><th>Bought</th><th>Paid</th><th>Sold for</th><th>After cut</th></tr></thead><tbody>${past.slice().reverse().map(q=>`<tr><td>${day(q.ts)}</td><td>${gold(q.b)}</td><td>${gold(q.s)}</td><td>${pct(q.r)}</td></tr>`).join('')}</tbody></table></div></details>
-  <p class="cap">Times are ${esc(zname())}. Prices are day averages${hu?`, so hitting the suggested hours could do a little better. The hours rest on only ${h.days} days of prices${play.on?'. If your play hours are worse than the day’s average, the profit allows for it':''}`:''}. Past weeks use real prices, hotfix drops included. The listing deposit isn’t counted: you get it back when an item sells.</p>`};body();
+  <p class="cap">Times are ${esc(zname())}. Prices are day averages${hu?`, so hitting the suggested hours could do a little better. The hours rest on only ${h.days} days of prices${play.on?'. If your play hours are worse than the day’s average, the profit allows for it':''}`:''}. Past weeks use real prices, hotfix drops included. You get the listing deposit back when an item sells, so only deposits on auctions that run out are taken off.</p>`};body();
   $('fn').oninput=e=>{const v=Math.round(+e.target.value);if(v>=1&&v<=99999){flips[id]=v;save('flips',flips);body()}};$('fn').onchange=e=>{e.target.value=flips[id]||20}}
 
 function viewCraft(id){
@@ -376,7 +382,7 @@ function viewCraft(id){
   const m0=M,side=S.faction==='horde'?'Horde':'Alliance',can=!!M.nhouse,want=can&&c.at==='neutral',N=can?M.neu.get(id):null;
   if(want&&!N){el.innerHTML='<section class="craft"><h3 class="ph">Crafting plan</h3><p>Loading neutral prices…</p></section>';
     neutralOf(id).then(()=>{if(M===m0&&S.item===id&&S.tab==='item')viewCraft(id)}).catch(()=>{if(M===m0&&S.item===id&&$('craft')){c.at='';viewCraft(id);$('craft').insertAdjacentHTML('afterbegin','<p class="warn">Neutral prices didn’t load, so this shows your own auction house. Choose Neutral to try again.</p>')}});return}
-  const P0=plan(id),PN=toNeutral(P0,N),neu=want&&!!PN,P=neu?PN:P0,{mt,pt}=P,n=c.n,cutp=Math.round(P.cut*100),mk=mt&&mt.level!=='weak',pk=pt&&pt.level!=='weak';
+  const P0=plan(id),PN=toNeutral(P0,N),neu=want&&!!PN,P=neu?PN:P0,{mt,pt}=P,n=c.n,cutp=Math.round(P.base*100),mk=mt&&mt.level!=='weak',pk=pt&&pt.level!=='weak';
   const b=mk?nextDay(mt.buy):today0(),s=pk?nextDay(pt.sell,b+(mk?DAY:0)):null;
   const tb=tabsFor(P,n),tab=tb.reduce((t,o)=>t+o.cost,0)/n,near=stationOf(P.r);
   const profit=P.cost==null?null:P.net-P.cost-tab,np=P.nowc==null?null:P.nowNet-P.nowc-tab;
@@ -394,7 +400,7 @@ function viewCraft(id){
   <ol class="steps"><li><b>Buy materials ${neu?`on ${side} `:''}${mk?wn(mt.buy):'any day'}</b><span>${mk?span(b)+'. The full set costs about '+pct(mt.gap)+' more on '+wn(mt.sell)+'.':'The full set has no steady cheap day.'}</span><strong>${gold(P.cost==null?null:P.cost*n)}</strong></li>
   <li><b>Craft ${perWk&&n>1?'as the cooldown allows':'the same day'}</b><span>${P.cool?P.cool>=20?`${P.cool}-hour cooldown, so up to ${perWk} a week${mk8.length?'':' per character'}.${n>1?` ${n} take about ${Math.max(1,Math.ceil((rounds-1)*P.cool/24))} day${Math.ceil((rounds-1)*P.cool/24)>1?'s':''}.`:''}${late.length?` Ready on ${late.map(q=>`${esc(q.name)} ${fmt(readyAt(q,P.r),{weekday:'short',hour:'numeric',minute:'2-digit'})}`).join(', ')}.`:''}`:`${P.cool}-hour cooldown.`:'No cooldown listed for this recipe.'}${mk8.length?` ${esc(names(mk8))} can make this.`:crew().length?' None of your ticked characters know this recipe.':''}${near?` Needs ${esc(a_(near))}${TABLES[near]?'':', which towns have'}.`:''}${P.subs.length?`<br>First make ${listAnd(P.subs.map(s=>`${(Math.ceil(s.q*n/s.r.qty-1e-6)*s.r.qty).toLocaleString()} × ${esc(M.it.get(s.id)?.name||s.r.name)}`))}.`:''}</span><strong></strong></li>
   <li><b>Sell ${neu?'at neutral ':''}${pk?wn(pt.sell):neu?'once crafted':'when the price is up'}</b><span>${neu?'Take them to Booty Bay, Gadgetzan or Everlook. ':''}${pk?(perWk&&n>1?'The first '+wn(pt.sell)+' after you finish.':span(s)+'.')+' Usually '+pct(pt.gap)+' above '+wn(pt.buy)+'.':`${esc(P.x.name)} has no steady best day${neu?' there':''}.`}${vo.guess?'':` About ${many(vo.day)} sell a day.`}${neu?` Expect about ${gold(P.sale)} each. ${N.now.qty.toLocaleString()} are listed there now.`:''}</span><strong>${gold(P.sale*n)}</strong></li></ol>
-  <div class="sum"><div><span>Total profit for ${n.toLocaleString()} with this timing, after the auction cut</span><strong class="${profit<0?'dn':'upp'}">${gold(profit==null?null:profit*n)}</strong>${profit==null?'':`<dl class="bill"><dt>Sales</dt><dd>${gold(P.sale*n)}</dd><dt>Auction house cut (${cutp}%)</dt><dd>${gold(-P.sale*P.cut*n)}</dd><dt>Materials</dt><dd>${gold(-P.cost*n)}</dd>${tb.length?`<dt>Crafting tables</dt><dd>${gold(-tab*n)}</dd>`:''}<dt>Profit each</dt><dd>${gold(profit)}</dd></dl>`}</div><div><span>Profit if you buy, craft and sell right now</span><strong class="${np<0?'dn':'upp'}">${gold(np==null?null:np*n)}</strong><small>${np==null?'':gold(np)+' each, after the cut'}</small></div></div>
+  <div class="sum"><div><span>Total profit for ${n.toLocaleString()} with this timing, after the auction cut</span><strong class="${profit<0?'dn':'upp'}">${gold(profit==null?null:profit*n)}</strong>${profit==null?'':`<dl class="bill"><dt>Sales</dt><dd>${gold(P.sale*n)}</dd><dt>Auction house cut (${cutp}%)</dt><dd>${gold(-P.sale*P.base*n)}</dd>${depRow(P.sale*n*(P.cut-P.base))}<dt>Materials</dt><dd>${gold(-P.cost*n)}</dd>${tb.length?`<dt>Crafting tables</dt><dd>${gold(-tab*n)}</dd>`:''}<dt>Profit each</dt><dd>${gold(profit)}</dd></dl>`}</div><div><span>Profit if you buy, craft and sell right now</span><strong class="${np<0?'dn':'upp'}">${gold(np==null?null:np*n)}</strong><small>${np==null?'':gold(np)+' each, after the cut'}</small></div></div>
   ${profit!=null&&profit<0?`<p class="warn">This craft loses gold at recent prices, even with good timing. Selling the materials would pay better.</p>`:''}
   ${warn.length?`<ul class="warn">${warn.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:''}
   <div class="scroll"><table class="stack"><thead><tr><th>Material</th><th>Need</th><th>Price now</th><th>Total now</th><th>Best day to buy</th><th>Your cost each, in gold</th></tr></thead><tbody>${P.mats.map(m=>`<tr><td data-l="Material" class="name">${M.it.has(m.id)?il(m.id,m.name):esc(m.name)}${M.by.has(m.id)&&m.id!==id?` <label class="chk sm"><input type="checkbox" data-mk="${m.id}"> craft it too</label>`:''}</td><td data-l="Need">${+(m.q*n).toFixed(1)}${owned(m.id)?`<br><small>you have ${owned(m.id).toLocaleString()}</small>`:''}</td><td data-l="Price now">${gold(m.now)}</td><td data-l="Total now">${gold(m.now==null?null:m.now*m.q*n)}</td><td data-l="Best day">${m.own!=null?'Your price':m.t&&m.t.level!=='weak'?`<span><b>${wn(m.t.buy)}</b>, ${pct(Math.exp(m.t.e[m.t.buy])-1)}</span>`:'Any day'}</td><td data-l="Your cost, gold"><input type="number" min="0" step="any" data-own="${m.id}" aria-label="Your cost for ${esc(m.name)} in gold" placeholder="auction" value="${m.own!=null?m.own/1e4:''}"></td></tr>`).join('')}</tbody></table></div>
@@ -482,7 +488,7 @@ function viewBest(){
 
 // ---------- plan generator ----------
 // Each candidate: x, cost and back (per unit, back is after the cut), cap (units the market can take), conf (0..1), step, bd, sd.
-function holdCands(){return (M.rank??=ranking()).map(o=>({...o,vol:volume(o.x,o.F.t.sell)})).map(({x,F,wins,vol})=>({x,F,vol,cost:F.cost,sale:F.sale,cut:M.cut,cap:Math.min(x.qty*.3,vol.n),conf:wins/F.past.length,wins,of:F.past.length,bd:nextDay(F.t.buy),sd:nextDay(F.t.sell,nextDay(F.t.buy)+DAY),hs:1}))}
+function holdCands(){return (M.rank??=ranking()).map(o=>({...o,vol:volume(o.x,o.F.t.sell)})).map(({x,F,wins,vol})=>({x,F,vol,cost:F.cost,sale:F.sale,cut:F.cut,base:M.cut,cap:Math.min(x.qty*.3,vol.n),conf:wins/F.past.length,wins,of:F.past.length,bd:nextDay(F.t.buy),sd:nextDay(F.t.sell,nextDay(F.t.buy)+DAY),hs:1}))}
 const ranked=neu=>{chains();const k=neu?'bestN':'best',B=M[k]??={};return myProfs().flatMap(p=>B[p]??=craftRank(p,neu?M.nall:null))};
 function craftCands(neu){
   const trans=P=>/^Transmute: /.test(P.r.name);
@@ -495,7 +501,7 @@ function craftCands(neu){
   else a=a.filter(P=>!(trans(P)&&P.cool)||P===tops[0]);
   return a.map(P=>{const b=buyAt(P),s=sellAt(P,b),uses=P.cool?(P.crew?.length?P.crew.reduce((t,c)=>t+usesOf(c,P.r,P.cool),0):P.cool>=20?Math.floor(168/P.cool):7)*P.r.qty:Infinity;
     const vol=P.vol;
-    return {x:P.x,P,vol,cost:P.cost,sale:P.sale,cut:P.cut,cap:Math.min(uses,vol.n),conf:neu?P.wins/P.past.length:P.pt&&P.pt.level!=='weak'?1:.8,step:P.r.qty,bd:b??today0(),any:b==null,sd:s??(b??today0()),sany:s==null}})}
+    return {x:P.x,P,vol,cost:P.cost,sale:P.sale,cut:P.cut,base:P.base,cap:Math.min(uses,vol.n),conf:neu?P.wins/P.past.length:P.pt&&P.pt.level!=='weak'?1:.8,step:P.r.qty,bd:b??today0(),any:b==null,sd:s??(b??today0()),sany:s==null}})}
 async function neutralAll(){
   const m=M;if(m.nall)return m.nall;
   const [I,D]=await Promise.all([get(`/items?region=${S.region}&set=${S.set}&faction=neutral`),get(`/history?region=${S.region}&house=${m.nhouse}`)]);
@@ -508,7 +514,7 @@ function neutralCands(all){
     const full=N.p.slice(0,M.N);if(full.slice(-14).filter(v=>v!=null).length<12)continue;
     const fit=weekday(M.days,full,breaks(x)),R=route(x.id,N,fit?pickDays(fit,priorOf(x.g),canPlay()):null,false);if(!R||R.rate<.05||R.past.length<4||(x.avg&&R.sale>x.avg*1.6))continue;
     const wins=R.past.filter(p=>p.r>0).length;if(wins/R.past.length<.6)continue;
-    const vol=volume(x,null,N);out.push({x,R,vol,cost:R.cost,sale:R.sale,cut:R.cut,cap:Math.min(x.qty*.3,vol.n),conf:wins/R.past.length,wins,of:R.past.length,wk:R.weekly,bd:R.bd,any:!R.sa,sd:R.sd,sany:!R.sb,hs:0})}
+    const vol=volume(x,null,N);out.push({x,R,vol,cost:R.cost,sale:R.sale,cut:R.cut,base:R.base,cap:Math.min(x.qty*.3,vol.n),conf:wins/R.past.length,wins,of:R.past.length,wk:R.weekly,bd:R.bd,any:!R.sa,sd:R.sd,sany:!R.sb,hs:0})}
   return M.ncand=out}
 // Spread the gold over k items, or fewer if not enough qualify: no item takes more than its share, more than the market can take, or materials another craft already used.
 function allocate(cands,gold,k){
@@ -525,8 +531,8 @@ function allocate(cands,gold,k){
     // Whole crafts and tables can come to a little more than the gold: make fewer of the least profitable.
     for(let i=0;i<40&&f.cost>gold;i++){const c=out.filter(c=>c.n>c.step).sort((a,b)=>a.profit/a.n-b.profit/b.n)[0];if(!c)break;c.n-=c.step*Math.max(1,Math.floor(c.n/c.step*.04));f=finish({out})}
     late()}
-  const cost=f?f.cost:out.reduce((t,c)=>t+c.n*c.cost,0),gross=out.reduce((t,c)=>t+c.n*c.sale,0),cut=out.reduce((t,c)=>t+c.n*c.sale*c.cut,0);
-  return {...f,out,cost,gross,cut,profit:gross-cut-cost,left:gold-cost,k,gold,cands}}
+  const cost=f?f.cost:out.reduce((t,c)=>t+c.n*c.cost,0),gross=out.reduce((t,c)=>t+c.n*c.sale,0),cut=out.reduce((t,c)=>t+c.n*c.sale*c.base,0),dep=out.reduce((t,c)=>t+c.n*c.sale*(c.cut-c.base),0);
+  return {...f,out,cost,gross,cut,dep,profit:gross-cut-dep-cost,left:gold-cost,k,gold,cands}}
 // What to say when a plan has fewer items than asked for, or leaves gold over.
 const KMAX=50,clampK=v=>Math.min(KMAX,Math.max(1,Math.round(+v)||5)),items=n=>`${n} item${n===1?'':'s'}`;
 // Let the app decide: the fewest items that make at least 90% of the best profit it can find. At least 3, so one bad pick can’t sink the plan, and at most 12.
@@ -545,7 +551,7 @@ const PT={hold:['Buy and hold','Buy on the cheap day, resell on the dear day.'],
 function viewPlan(){
   const el=$('p-plan'),m=M,profs=[...new Set(RC.recipes.filter(q=>q.product).map(q=>q.profession))].filter(p=>!['fishing','herbalism','skinning'].includes(p)).sort();
   el.innerHTML=`<h2>Generate a plan</h2><p>Type the gold you want to spend. The tool splits it over the number of commonly traded items you choose and gives you a shopping list, with when to buy and when to sell.</p>
-  <form id="pf" onsubmit="return false"><label>Gold to spend <input id="pg" type="number" min="1" max="9999999" placeholder="500" value="${esc(gp.gold)}"></label><label>Number of items <input id="pk" type="number" min="1" max="${KMAX}" step="1" placeholder="auto" value="${gp.auto?'':clampK(gp.k)}"></label><label class="chk"><input type="checkbox" id="pa" ${gp.auto?'checked':''}> Let the app decide</label><button class="btn" id="pb">Generate plan</button></form><div id="pc"></div><div id="po"></div>`;
+  <form id="pf" onsubmit="return false"><label>Gold to spend <input id="pg" type="number" min="1" max="9999999" placeholder="500" value="${esc(gp.gold)}"></label><label>Number of items <input id="pk" type="number" min="1" max="${KMAX}" step="1" placeholder="auto" value="${gp.auto?'':clampK(gp.k)}"></label><label class="chk"><input type="checkbox" id="pa" ${gp.auto?'checked':''}> Let the app decide</label><label>List auctions for <select id="ph2">${[2,8,24].map(h=>`<option value="${h}" ${h===listHours()?'selected':''}>${h} hours</option>`).join('')}</select></label><button class="btn" id="pb">Generate plan</button></form>${listHours()<24?'<p class="cap">Shorter auctions risk a smaller deposit, but get less time to sell. Plans can’t see how much less, so the profit may be a little high.</p>':''}<div id="pc"></div><div id="po"></div>`;
   const NE=k=>k==='neutral'||k==='ncraft',CR=k=>k==='craft'||k==='ncraft';
   let P={};const show=()=>{save('plan',gp);if(M!==m||!$('pc'))return;
     $('pc').innerHTML=`<div class="cards" role="radiogroup" aria-label="Plan type">${Object.entries(PT).map(([k,[t,d]])=>{const q=P[k];return `<button role="radio" aria-checked="${gp.type===k}" data-pt="${k}"><b>${t}</b><strong>${q===undefined?'…':q&&q.out.length?gold(q.profit):'–'}</strong><small>${q===undefined?'Working it out':q===null?'Couldn’t load neutral prices':!q.out.length?(NE(k)&&!m.nhouse?'Pick Alliance or Horde at the top':'Nothing worth buying now'):`profit from ${items(q.out.length)}, ${pct(q.profit/q.cost)} on ${gold(q.cost)}${NE(k)?', if it all sells':''}`}</small><small>${d}</small></button>`}).join('')}</div>`;
@@ -566,10 +572,10 @@ function viewPlan(){
       if(q.tables.length){lines.push('CRAFTING TABLES');buy+=`<h4>Crafting tables</h4><ul class="mk">${q.tables.map(t=>{const T=tablesText(t.k,t.s),when=t.any?'':`, ${day(t.on)}`;lines.push(`  ${t.k} x ${t.s}, for ${listAnd(t.fo)}${when}`);return `<li><b>${esc(T[0].toUpperCase()+T.slice(1))}</b> for ${esc(listAnd(t.fo))}${when}: ${t.have>=t.k?'you have enough':tableHow(t.T)}. ${esc(tableTime(t.sec))}</li>`}).join('')}</ul><p class="cap">${tableNote()}</p>`}}
     else{lines.push('BUY');buy=`<div class="scroll"><table class="stack"><thead><tr><th>Item</th><th>When</th><th>Buy</th><th>Pay up to</th><th>Total</th><th>Past record</th></tr></thead><tbody>${by('bd').map(c=>{lines.push(`  ${c.n} x ${c.x.name}, up to ${gold(c.cost)} each, ${c.any?'any day':span(c.bd)}`);return `<tr><td class="name" data-l="Item">${il(c.x.id,c.x.name)}</td><td data-l="When">${win(c,'buy')}</td><td data-l="Buy"><b>${c.n.toLocaleString()}</b></td><td data-l="Pay up to">${gold(c.cost)}</td><td data-l="Total">${gold(c.cost*c.n)}</td><td data-l="Past record">Made gold ${c.wins} of ${c.of} ${c.R&&!c.wk?'days':'weeks'}</td></tr>`}).join('')}</tbody></table></div>`}
     lines.push(ne?'SELL AT NEUTRAL':'SELL');
-    const sell=`<div class="scroll"><table class="stack"><thead><tr><th>Item</th><th>When</th><th>Sell</th><th>Sold a day</th><th>Expect, each</th><th>You get after the cut</th><th>Profit</th></tr></thead><tbody>${by('sd').map(c=>{lines.push(`  ${c.n} x ${c.x.name}, about ${gold(c.sale)} each, ${c.sany?'any day':span(c.sd)}${c.vol.guess?'':`, about ${many(c.vol.day)} sold a day`}`);const g=c.sale*(1-c.cut)*c.n;return `<tr><td class="name" data-l="Item">${il(c.x.id,c.x.name)}</td><td data-l="When">${win(c,'sell')}</td><td data-l="Sell"><b>${c.n.toLocaleString()}</b></td><td data-l="Sold a day"><span>${soldCell(c.vol)}</span></td><td data-l="Expect, each">${gold(c.sale)}</td><td data-l="You get">${gold(g)}</td><td data-l="Profit"><b>${gold(c.profit??g-c.cost*c.n)}</b></td></tr>`}).join('')}</tbody></table></div><p class="cap">${VOL(ne||S.faction==='neutral')}</p>`;
-    const cp=Math.round(q.out[0].cut*100),nt=spreadNote(q);
+    const sell=`<div class="scroll"><table class="stack"><thead><tr><th>Item</th><th>When</th><th>Sell</th><th>Sold a day</th><th>Expect, each</th><th>You get, after the cut and deposits</th><th>Profit</th></tr></thead><tbody>${by('sd').map(c=>{lines.push(`  ${c.n} x ${c.x.name}, about ${gold(c.sale)} each, ${c.sany?'any day':span(c.sd)}${c.vol.guess?'':`, about ${many(c.vol.day)} sold a day`}`);const g=c.sale*(1-c.cut)*c.n;return `<tr><td class="name" data-l="Item">${il(c.x.id,c.x.name)}</td><td data-l="When">${win(c,'sell')}</td><td data-l="Sell"><b>${c.n.toLocaleString()}</b></td><td data-l="Sold a day"><span>${soldCell(c.vol)}</span></td><td data-l="Expect, each">${gold(c.sale)}</td><td data-l="You get">${gold(g)}</td><td data-l="Profit"><b>${gold(c.profit??g-c.cost*c.n)}</b></td></tr>`}).join('')}</tbody></table></div><p class="cap">${VOL(ne||S.faction==='neutral')}</p>`;
+    const cp=Math.round(q.out[0].base*100),nt=spreadNote(q);
     o.innerHTML=`${pro}<section class="craft"><div class="hd"><h3>${PT[ty][0]} with ${gold(+gp.gold*1e4)}</h3><button class="btn" id="cpy">Copy plan as text</button>${D?'<button class="btn" id="up">Use this plan in the game</button>':''}</div>${D?'<p id="um" role="status"></p>':''}
-      <div class="sum"><div><span>Expected profit, after the auction cut</span><strong class="upp">${gold(q.profit)}</strong><dl class="bill"><dt>Sales</dt><dd>${gold(q.gross)}</dd><dt>Auction house cut (${cp}%)</dt><dd>${gold(-q.cut)}</dd>${have>0?`<dt>Materials you already own</dt><dd>${gold(-have)}</dd>`:''}<dt>What you spend${q.tcost?', crafting tables included':''}</dt><dd>${gold(-(q.cost-have))}</dd></dl></div>
+      <div class="sum"><div><span>Expected profit, after the auction cut</span><strong class="upp">${gold(q.profit)}</strong><dl class="bill"><dt>Sales</dt><dd>${gold(q.gross)}</dd><dt>Auction house cut (${cp}%)</dt><dd>${gold(-q.cut)}</dd>${depRow(q.dep)}${have>0?`<dt>Materials you already own</dt><dd>${gold(-have)}</dd>`:''}<dt>What you spend${q.tcost?', crafting tables included':''}</dt><dd>${gold(-(q.cost-have))}</dd></dl></div>
       <div><span>Gold left over</span><strong>${gold(Math.max(0,q.left))}</strong><small id="sn">${esc(nt)}</small></div></div>
       <p id="pr" class="cap">${ty==='hold'?'':cr?`Based on the last four days’ prices, so a further fall eats into the profit. ${scoped()?'':'Hide recipes you don’t have on the Best crafts tab.'}${ne?' Neutral prices are asking prices, so start with a few of each. Crafts that pay more on your own auction house are left out.':''}`:'These are neutral asking prices, so start with a few of each.'}</p>
       <h3 class="ph2">1. Buy${cr?' materials':''}</h3>${buy}<h3 class="ph2">${cr?3:2}. Sell${ne?' at neutral, in Booty Bay, Gadgetzan or Everlook':''}</h3>${sell}<p class="cap">Times are ${esc(zname())}. Check “Swings and news” for a new hotfix before you buy and again before you sell.</p></section>`;
@@ -583,7 +589,7 @@ function viewPlan(){
     P={};show();setTimeout(()=>{if(M!==m||!$('pc'))return;const G=()=>+gp.gold*1e4===g;
       P.hold=spread(holdCands(),g);P.craft=spread(craftCands(),g);if(!m.nhouse)P.neutral=P.ncraft={out:[]};show();
       if(m.nhouse)neutralAll().then(a=>{if(M===m&&G()&&$('pc')){P.neutral=spread(neutralCands(a),g);P.ncraft=spread(craftCands(true),g);show()}}).catch(()=>{if(M===m&&G()){P.neutral=P.ncraft=null;show()}})},30)};
-  $('pb').onclick=()=>{const v=+$('pg').value;gp.gold=v>0?String(v):'';gp.auto=$('pa').checked=$('pa').checked||!$('pk').value;if(gp.auto)$('pk').value='';else gp.k=$('pk').value=clampK($('pk').value);if(!gp.gold)$('pg').focus();run()};$('pk').oninput=()=>{$('pa').checked=!$('pk').value};$('pk').onchange=()=>$('pb').click();$('pa').onchange=()=>{$('pk').value=$('pa').checked?'':clampK(gp.k);$('pb').click()};
+  $('pb').onclick=()=>{const v=+$('pg').value;gp.gold=v>0?String(v):'';gp.auto=$('pa').checked=$('pa').checked||!$('pk').value;if(gp.auto)$('pk').value='';else gp.k=$('pk').value=clampK($('pk').value);if(!gp.gold)$('pg').focus();run()};$('pk').oninput=()=>{$('pa').checked=!$('pk').value};$('pk').onchange=()=>$('pb').click();$('pa').onchange=()=>{$('pk').value=$('pa').checked?'':clampK(gp.k);$('pb').click()};$('ph2').onchange=e=>{cc.hrs=+e.target.value;save('chars',cc);resetPlans();push();viewPlan()};
   run()}
 
 // ---------- alerts ----------
@@ -616,7 +622,7 @@ function viewNews(){
   $('p-news').querySelectorAll('[data-dn]').forEach(b=>b.onclick=()=>{notes.splice(+b.dataset.dn,1);save('notes',notes);render()})}
 
 // ---------- play hours panel ----------
-const resetPlans=()=>{canC=null;if(M){M.rank=M.rtest=M.best=M.bestN=M.ncand=M.learn=M.chain=M.tables=undefined}};
+const resetPlans=()=>{canC=null;if(M){M.rank=M.rtest=M.best=M.bestN=M.ncand=M.learn=M.chain=M.tables=M.own=M.advice=undefined}};
 function viewPlay(){
   const opt=(v,end)=>Array.from({length:24},(_,i)=>end?i+1:i).map(h=>`<option value="${h}" ${h===v?'selected':''}>${h===24?'midnight':h===0?'midnight':h===12?'noon':hr(h)}</option>`).join(''),names=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   const row=(k,label,q,del)=>`<div class="pr" data-row="${k}"><label class="chk"><input type="checkbox" data-f="on" ${q?'checked':''}> ${label}</label>${q?`<span class="ft"><select data-f="from" aria-label="${label}, from">${opt(q[0])}</select> to <select data-f="to" aria-label="${label}, to">${opt(q[1],1)}</select>${ANY(q)?' <small>any time</small>':q[1]<=q[0]?' <small>next day</small>':''}</span>`:'<span class="ft">Not playing</span>'}${del?`<button class="txt" data-del="${k}">Remove</button>`:''}</div>`;

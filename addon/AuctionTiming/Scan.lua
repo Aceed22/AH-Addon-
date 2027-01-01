@@ -180,11 +180,34 @@ end
 local function entry(list, key, expires, used)
   for _, e in ipairs(list) do if e.k == key and math.abs(e.x - expires) < 120 and not used[e] then used[e] = true; return e end end
 end
+-- Auctions that ran out or were cancelled come back without an invoice, so they are known by the subject.
+local function pattern(s) return "^" .. s:gsub("[%^%$%(%)%.%[%]%*%+%-%?]", "%%%0"):gsub("%%%d?%%?%$?s", "(.+)") end
+local BACK
+local function readReturned(i, used, seen)
+  local _, _, _, subject, _, _, left = GetInboxHeaderInfo(i)
+  if not subject or secret(subject) then return end
+  BACK = BACK or { expired = pattern(AUCTION_EXPIRED_MAIL_SUBJECT or "Auction expired: %s"), cancelled = pattern(AUCTION_REMOVED_MAIL_SUBJECT or "Auction canceled: %s") }
+  for kind, p in pairs(BACK) do
+    local name = subject:match(p)
+    if name then
+      local _, id, _, n = GetInboxItem(i, 1)
+      n = n or tonumber(name:match("%((%d+)%)$")) or 1
+      local key, expires = table.concat({ ns.charKey, kind, name, n }, "|"), time() + (left or 30) * 86400
+      if not entry(seen, key, expires, used) then
+        local e = { k = key, x = expires }
+        seen[#seen + 1], used[e] = e, true
+        ns.db.expired[#ns.db.expired + 1] = { t = time(), who = ns.char.name, name = (name:gsub("%s*%(%d+%)$", "")), id = id, n = n, dep = id and ns.db.deposit[id] and ns.db.deposit[id] * n or nil, cancelled = kind == "cancelled" or nil }
+      end
+      return
+    end
+  end
+end
 local function readMail()
   if not ns.char or not ns.On("trackProfit") then return end
   local used, seen = {}, ns.db.seen
   for i = 1, GetInboxNumItems() do
     local kind, name, _, bid, _, _, cut, _, _, _, n = GetInboxInvoiceInfo(i)
+    if not kind then readReturned(i, used, seen) end
     if kind == "seller" or kind == "buyer" then
       local id, have = nil, nil
       if kind == "buyer" then local _, item, _, c = GetInboxItem(i, 1); id, have = item, c end
@@ -203,7 +226,7 @@ end
 local function tidy()
   local function keep(list, f) local o = {}; for _, e in ipairs(list) do if f(e) then o[#o + 1] = e end end; return o end
   ns.db.seen = keep(ns.db.seen, function(e) return e.x > time() - 86400 end)
-  for _, k in ipairs({ "sales", "buys" }) do ns.db[k] = keep(ns.db[k], function(e) return e.t > time() - 180 * 86400 end) end
+  for _, k in ipairs({ "sales", "buys", "expired" }) do ns.db[k] = keep(ns.db[k], function(e) return e.t > time() - 180 * 86400 end) end
 end
 
 local byName
@@ -233,8 +256,9 @@ function ns.Profit(since)
     sum.sales, sum.cut = sum.sales + s.gold, sum.cut + s.cut
   end end
   for _, b in ipairs(ns.db.buys) do if b.t >= since then sum.spent = sum.spent + b.gold end end
+  for _, e in ipairs(ns.db.expired) do if e.t >= since then sum.lost = (sum.lost or 0) + (e.dep or 0) end end
   for _, r in ipairs(rows) do local c = r.id and cost(r.id); if c then r.cost = c * r.n; sum.cost = sum.cost + r.cost; sum.known = sum.known + r.net end end
-  sum.profit = sum.known - sum.cost
+  sum.profit = sum.known - sum.cost - (sum.lost or 0)
   table.sort(rows, function(a, b) return a.net > b.net end)
   return rows, sum
 end
@@ -269,7 +293,7 @@ local H = {
 f:SetScript("OnEvent", function(_, event, ...) if ns.char then H[event](...) end end)
 function ns.Start()
   for e in pairs(H) do if e == "UNIT_SPELLCAST_SUCCEEDED" then f:RegisterUnitEvent(e, "player") else f:RegisterEvent(e) end end
-  tidy(); bags()
+  tidy(); bags(); ns.StartAuctions(); ns.ReadVendorPrices()
   if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.RegisterForDBUpdate then
     pcall(Auctionator.API.v1.RegisterForDBUpdate, ADDON, function() ns.db.scannedAt = time(); ns.Changed() end)
   end

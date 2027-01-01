@@ -80,13 +80,18 @@ UnitFullName = function() return me[1], "Realm12" end GetRealmName = function() 
 GetTime = function() return 1000 end PlaySound = function() end ReloadUI = function() end
 RAID_CLASS_COLORS = { MAGE = { r = .25, g = .78, b = .92 }, DRUID = { r = 1, g = .49, b = .04 } }
 ITEM_QUALITY_COLORS = { [1] = { r = 1, g = 1, b = 1 }, [2] = { r = .12, g = 1, b = 0 }, [3] = { r = 0, g = .44, b = .87 } }
-C_Item = { GetItemNameByID = function() end, GetItemIconByID = function(id) return "item" .. id end, GetItemQualityByID = function(id) return id % 3 + 1 end, GetItemCount = function(id, bank) return tools[id] or 0 end, GetItemCooldown = function(id) local l = toolcd[id]; if l then return 1000 - (255600 - l), 255600, 1 end return 0, 0, 1 end }
-tools, toolcd = {}, {}; C_Spell = { GetSpellInfo = function(id) return { castTime = id == 17635 and 25000 or 0 } end }
+C_Item = { GetItemNameByID = function() end, GetItemIconByID = function(id) return "item" .. id end, GetItemQualityByID = function(id) return id % 3 + 1 end, DoesItemExist = function() return true end, GetItemID = function(l) return l.id end, GetItemInfo = function(id) return "n", 1, 1, 1, 1, 1, 1, 1, 1, 1, vendor[id] end, GetItemCount = function(id, bank) return tools[id] or 0 end, GetItemCooldown = function(id) local l = toolcd[id]; if l then return 1000 - (255600 - l), 255600, 1 end return 0, 0, 1 end }
+tools, toolcd, vendor = {}, {}, {}; C_Spell = { GetSpellInfo = function(id) return { castTime = id == 17635 and 25000 or 0 } end }
 bags = {}; C_Container = { GetContainerNumSlots = function(b) return bags[b] and #bags[b] or 0 end, GetContainerItemInfo = function(b, s) local x = bags[b][s]; return x and { itemID = x[1], stackCount = x[2] } end }
-C_AuctionHouse = { ConfirmCommoditiesPurchase = function() end, PlaceBid = function() end, GetAuctionInfoByID = function() return { itemKey = { itemID = 1 } } end }
+mine, market, searches = {}, {}, {}
+C_AuctionHouse = { QueryOwnedAuctions = function() fire("OWNED_AUCTIONS_UPDATED") end, GetNumOwnedAuctions = function() return #mine end, GetOwnedAuctionInfo = function(i) return mine[i] end, IsThrottledMessageSystemReady = function() return not throttled end,
+  SendSearchQuery = function(k) searches[#searches + 1] = k.itemID; local m = market[k.itemID]; if m and not m.silent then if m.item then fire("ITEM_SEARCH_RESULTS_UPDATED", k) else fire("COMMODITY_SEARCH_RESULTS_UPDATED", k.itemID) end end end,
+  GetNumCommoditySearchResults = function(id) local m = market[id]; return m and not m.item and #m or 0 end, GetCommoditySearchResultInfo = function(id, i) return market[id][i] end,
+  GetNumItemSearchResults = function(k) return #(market[k.itemID] or {}) end, GetItemSearchResultInfo = function(k, i) return market[k.itemID][i] end,
+  PostCommodity = function() end, CalculateCommodityDeposit = function(id, d, n) return 750 * n end, ConfirmCommoditiesPurchase = function() end, PlaceBid = function() end, GetAuctionInfoByID = function() return { itemKey = { itemID = 1 } } end }
 inbox = {}; GetInboxNumItems = function() return #inbox end
 GetInboxInvoiceInfo = function(i) local m = inbox[i]; return m.kind, m.name, "x", m.bid, 0, 0, m.cut or 0, 0, 0, 0, m.n end
-GetInboxItem = function(i) return "n", inbox[i].id, 1, inbox[i].n end GetInboxHeaderInfo = function(i) return 1, 1, "AH", "s", 0, 0, inbox[i].left end
+GetInboxItem = function(i) return "n", inbox[i].id, 1, inbox[i].n end GetInboxHeaderInfo = function(i) return 1, 1, "AH", inbox[i].subject or "s", 0, 0, inbox[i].left end
 cds = {}; known = {}; open = { professionID = 2, parentProfessionID = 171, professionName = "Alchemy", skillLevel = 300, maxSkillLevel = 300 }
 Enum.RecipeRequirementType = { SpellFocus = 0, Totem = 1, Area = 2 }
 C_TradeSkillUI = { GetRecipeRequirements = function(id) return id == 17635 and { { name = "Alchemy Laboratory", type = 0, met = false }, { name = "A wand", type = 1, met = true } } or {} end, GetBaseProfessionInfo = function() return open end, GetAllRecipeIDs = function() local o = {}; for k in pairs(known) do o[#o + 1] = k end; o[#o + 1] = 999; return o end, GetRecipeInfo = function(id) return { learned = known[id] or false } end, GetRecipeCooldown = function(id) return cds[id] end, IsNPCCrafting = function() return false end }
