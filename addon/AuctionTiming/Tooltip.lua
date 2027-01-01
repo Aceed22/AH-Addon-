@@ -18,14 +18,15 @@ function ns.TooltipLines(t, id)
     end
   end
   if ns.On("tipCraft") then
-    local best, mine
+    local best, mine, at
     for _, spell in ipairs(ns.byProduct and ns.byProduct[id] or {}) do
       local p = ns.CraftProfit(ns.data.recipes[spell])
-      if p and (not best or p > best) then best = p end
+      if p and (not best or p > best) then best = p end; at = at or ns.data.recipes[spell].st
       for _, c in pairs(ns.db.chars) do if c.faction == ns.char.faction and ns.Knows(c, spell) then mine = mine and (mine .. ", " .. c.name) or c.name end end
     end
     if best then start(); line(t, "Craft profit, each", ns.Money(best), best > 0 and { .44, .83, .6 } or HIGH) end
     if mine then line(t, "Can be made by", mine) end
+    if best and at then line(t, "Made at", at) end
   end
   if ns.On("tipOwned") and d then
     local n, who = ns.Owned(id)

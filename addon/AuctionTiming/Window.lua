@@ -19,6 +19,15 @@ local function noData()
   return true
 end
 
+local function an(s) return (s:find("^[AEIOU]") and "an " or "a ") .. s end
+-- who makes a step, what it is for and where
+local function stepLine(r)
+  local s = {}
+  if r.who and r.who ~= "" then s[#s + 1] = r.who end
+  if r.fo then s[#s + 1] = "for " .. r.fo end
+  if r.st then s[#s + 1] = "needs " .. an(r.st) end
+  return table.concat(s, " · ")
+end
 local PAGES = {}
 -- plan -----------------------------------------------------------------------
 PAGES.plan = { "My plan", "Interface\\Icons\\INV_Misc_Note_01", function()
@@ -31,16 +40,19 @@ PAGES.plan = { "My plan", "Interface\\Icons\\INV_Misc_Note_01", function()
   list:Head("1. Buy", plan.craft and #plan.craft > 0 and "Materials" or "")
   for _, r in ipairs(plan.buy) do
     local left, want = ns.LeftToBuy(r), ns.Want(r)
-    list:Row({ item = r.id, title = num(want) .. " × " .. ns.Name(r.id), sub = r.when, a = ns.Money(r.max) .. " or less", b = left == 0 and "Done" or left < want and num(left) .. " left" or "each",
+    list:Row({ item = r.id, title = num(want) .. " × " .. ns.Name(r.id), sub = (r.table and "Crafting table · " or "") .. r.when, a = ns.Money(r.max) .. " or less", b = left == 0 and "Done" or left < want and num(left) .. " left" or "each",
       frac = (want - left) / want, done = left == 0, onCheck = toggleDone("b" .. r.key) })
   end
   if #plan.buy == 0 then list:Note("You already own all the materials.") end
   if plan.craft and #plan.craft > 0 then
-    list:Head("2. Craft")
+    list:Head("2. Craft", "In this order")
+    local camp = false
     for _, r in ipairs(plan.craft) do
       local made = p.made[r.id] or 0
-      list:Row({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = r.who or "", a = made > 0 and num(math.min(made, r.n)) .. " made" or "", frac = made / r.n, done = p.done["c" .. r.id] or made >= r.n, onCheck = toggleDone("c" .. r.id) })
+      list:Row({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = stepLine(r), more = r.tn and "Place " .. (r.tn == 1 and an(r.st) or num(r.tn) .. " × " .. r.st) .. " first" or nil, a = made > 0 and num(math.min(made, r.n)) .. " made" or "", frac = made / r.n, done = p.done["c" .. r.id] or made >= r.n, onCheck = toggleDone("c" .. r.id) })
+      camp = camp or r.tn
     end
+    if camp then list:Note("A crafting table stands for 15 minutes and everyone in your camp can use it. Put it next to a lit campfire, outside cities. Each character can place one camp item an hour.") end
   end
   list:Head((plan.craft and #plan.craft > 0 and "3" or "2") .. ". Sell", plan.where)
   for _, r in ipairs(plan.sell) do
@@ -83,13 +95,14 @@ PAGES.shop = { "Shopping list", "Interface\\Icons\\INV_Misc_Bag_10", function()
   for _, o in ipairs(open) do
     local r, left = o[1], o[2]; local now, scan = ns.Price(r.id)
     list:Row({ item = r.id, title = ns.Name(r.id), qty = { key = r.key, n = left, set = function(n) ns.SetLeft(r, n); ns.Changed() end },
-      sub = (p.want[r.key] and "Plan: " .. num(r.n) .. " · " or "") .. r.when .. (r.own and r.own > 0 and (" · you already have " .. num(r.own)) or ""),
+      sub = (r.table and "Crafting table · " or "") .. (p.want[r.key] and "Plan: " .. num(r.n) .. " · " or "") .. r.when .. (r.own and r.own > 0 and (" · you already have " .. num(r.own)) or ""),
       a = "Pay up to " .. ns.Money(r.max), b = now and ((scan and "Scan: " or "Now: ") .. ns.Money(now)) or "", aColour = now and (now <= r.max and C.good or C.hi) or C.ink,
       frac = (ns.Want(r) - left) / ns.Want(r), onCheck = toggleDone("b" .. r.key), onClick = searchable() and function() search({ r }) end or nil, hint = searchable() and "Click to search in Auctionator" or nil })
   end
 end }
 
 -- crafts ---------------------------------------------------------------------
+local function names(ids) local o = {}; for i, id in ipairs(ids) do o[i] = ns.Name(id) end; return table.concat(o, ", ") end
 local onlyMe = false
 PAGES.craft = { "Best crafts", "Interface\\Icons\\Trade_Alchemy", function()
   if noData() then return end
@@ -103,7 +116,9 @@ PAGES.craft = { "Best crafts", "Interface\\Icons\\Trade_Alchemy", function()
       if (not onlyMe or mine) then
         local s = {}; for i, c in ipairs(who) do s[i] = classColour(c) end
         rows[#rows + 1] = { item = r.p, title = ns.Name(r.p), sub = (#s > 0 and table.concat(s, ", ") .. " · " or "") .. "buy materials " .. b.b .. ", sell " .. b.t, a = ns.Money(b.p * b.n) .. " profit", b = ns.Money(b.p) .. " each, if you make " .. num(b.n), aColour = C.good,
-          more = now and ("If you buy and sell today instead: %s %s each"):format(ns.Money(math.abs(now)), now < 0 and "loss" or "profit") .. sold(b.v) or nil }
+          -- what it takes to make comes before today's profit, as both don't fit on one line
+          more = (b.m or r.tb) and (b.m and "Make " .. names(b.m) .. " first. " or "") .. (r.tb and "Needs " .. an(r.st) or "") .. sold(b.v)
+            or now and ("If you buy and sell today instead: %s %s each"):format(ns.Money(math.abs(now)), now < 0 and "loss" or "profit") .. sold(b.v) or nil }
       end
     end
   end

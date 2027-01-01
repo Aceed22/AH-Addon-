@@ -25,7 +25,7 @@ function learnRank(){
     for(const P of craftRank(p,null,ok)){
       // A recipe is kept for months, so count no more than the usual margin of the last four weeks.
       const v=prices(P.x.id),d=[];for(let i=Math.max(0,M.N-28);i<M.N;i++)if(v?.[i]!=null&&P.sum[i]!=null)d.push(v[i]*(1-P.cut)-P.sum[i]);
-      if(d.length<14)continue;const each=Math.min(P.profit,median(d)),{c,l}=can.get(P.r),wk=weekOf(P);if(!(each>0))continue;
+      if(d.length<14)continue;const each=Math.min(P.profit,median(d)-P.tab),{c,l}=can.get(P.r),wk=weekOf(P);if(!(each>0))continue;
       let ls=l,week=each*wk;if(trans(P)&&l.length){const g=l.map(q=>[q,week-(top.get(q)||0)]).filter(q=>q[1]>0).sort((a,b)=>b[1]-a[1]);if(!g.length)continue;ls=g.map(q=>q[0]);week=g[0][1]}
       const use=week/wk*P.r.qty,o={P,r:P.r,c,l:ls,each,use,week,month:week*4-c.c,pay:Math.max(1,Math.ceil(c.c/use))};if(o.month>0)out.push(o)}}
   return M.learn={rows:out.sort((a,b)=>b.month-a.month),later}}

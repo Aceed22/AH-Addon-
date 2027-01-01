@@ -29,12 +29,30 @@ fire("MAIL_SHOW"); run(); fire("MAIL_INBOX_UPDATE"); run(); eq(#AuctionTimingDB.
 table.remove(inbox, 1); NOW = NOW + 600; for _, m in ipairs(inbox) do m.left = m.left - 600 / 86400 end; fire("MAIL_INBOX_UPDATE"); run(); eq(#AuctionTimingDB.sales, 2, "still two")
 fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 17635); run(); eq(P.made[13511], 1, "craft counted")
 local rows, sum = ns.Profit(NOW - 7 * 86400); eq(sum.sales, 360000); eq(sum.cut, 18000); eq(rows[1].cost, 2 * (20 * 3281 + 70000), "craft cost: paid for lotus, today's price for dreamfoil"); eq(sum.profit, 342000 - rows[1].cost)
+-- what the profession window says about a recipe
+eq(AuctionTimingDB.craftInfo[17635].s, "Alchemy Laboratory", "station"); eq(AuctionTimingDB.craftInfo[17635].t, 25, "craft time"); eq(AuctionTimingDB.craftInfo[17187].s, "", "no station")
+-- a Salt Shaker: needs the tool and 250 leatherworking, and each use is counted when its cooldown starts
+ns.data.recipes[19566] = { p = 15409, q = 1, r = { 8150, 1 }, c = 71, t = 15846, k = 250, n = "Refined Deeprock Salt", f = "leatherworking" }
+ns.data.recipes[19047] = { p = 15407, q = 2, r = { 8171, 1, 15409, 1 }, n = "Cured Rugged Hide", f = "leatherworking", st = "Tanning Rack", tb = 1, g = 30 }
+ns.data.recipes[22922] = { p = 18506, q = 1, r = { 15407, 2, 8170, 12 }, n = "Mongoose Boots", f = "leatherworking", st = "Sewing Machine", tb = 1, g = 2000 }
+for id, d in pairs({ [15409] = { "Refined Deeprock Salt", 117600 }, [8150] = { "Deeprock Salt", 292 }, [8171] = { "Rugged Hide", 513 }, [15407] = { "Cured Rugged Hide", 90000 }, [8170] = { "Rugged Leather", 1573 }, [18506] = { "Mongoose Boots", 320500 }, [279945] = { "Sewing Machine", 24497 } }) do ns.data.items[id] = { n = d[1], p = d[2] } end; ns.byProduct = nil
+tools[15846] = 1; fire("BAG_UPDATE_DELAYED"); run(); eq(c.tools[15846], true, "shaker found"); eq(ns.Knows(c, 19566), false, "not a leatherworker")
+eq((ns.Cost(15407)), 90000, "no one can make the hide"); c.profs.leatherworking = { n = 2, skill = 240, recipes = { [19047] = true, [22922] = true } }; eq(ns.Knows(c, 19566), false, "skill too low"); c.profs.leatherworking.skill = 260; eq(ns.Knows(c, 19566), true)
+local hide, made = ns.Cost(15407); eq(hide, 30 + (513 + 117600) / 2, "hide made, not bought"); eq(made, true); eq((ns.Cost(15409)), 117600, "a cooldown craft is not counted as unlimited")
+eq(ns.CraftProfit(ns.data.recipes[22922]), 320500 * .95 - 2 * hide - 12 * 1573 - 2000, "boots from home-made hides, table included")
+eq(c.cd[19566], 0, "ready"); toolcd[15846] = 255590; fire("BAG_UPDATE_COOLDOWN"); run(); eq(c.cd[19566], NOW + 255590, "shaker cooldown"); eq(P.made[15409], 1, "use counted"); fire("BAG_UPDATE_COOLDOWN"); run(); eq(P.made[15409], 1, "only once"); eq(AuctionTimingDB.crafted[19566], 1)
+ns.data.plan.buy[4] = { key = "4", id = 279945, n = 1, max = 24497, when = "Any day, from now", from = 0, table = 1 }
+table.insert(ns.data.plan.craft, { id = 15409, n = 1, who = "Brewina", fo = "Cured Rugged Hide", sub = 1 }); table.insert(ns.data.plan.craft, { id = 15407, n = 2, who = "Brewina", fo = "Mongoose Boots", st = "Tanning Rack", tn = 1, sub = 1 }); table.insert(ns.data.plan.craft, { id = 18506, n = 1, who = "Brewina", st = "Sewing Machine", tn = 2 })
+ns.data.best[3] = { s = 22922, p = 140000, n = 1, v = 1.7, b = "Saturday", t = "any day", m = { 15407 } }
+ns.Show("plan"); run(); local steps = texts(); eq(steps:find("Brewina · for Mongoose Boots · needs a Tanning Rack", 1, true) ~= nil, true, "step line"); dump(OUT .. "/ui-chain.json"); ns.Show("craft"); run(); dump(OUT .. "/ui-craft2.json"); ns.Show("plan")
+GameTooltip.lines = {}; tooltip(GameTooltip, { id = 18506 }); eq(table.concat(GameTooltip.lines):find("Made at = Sewing Machine", 1, true) ~= nil, true, "tooltip station")
+ns.data.plan.buy[4] = nil; AuctionTimingWindow:Hide()
 -- tooltip and its switches
 GameTooltip.lines = {}; tooltip(GameTooltip, { id = 13511 }); print(table.concat(GameTooltip.lines, "\n")); eq(#GameTooltip.lines > 6, true)
 GameTooltip.lines = {}; ns.db.settings.tooltips = false; tooltip(GameTooltip, { id = 13511 }); eq(#GameTooltip.lines, 0, "tooltips off"); ns.db.settings.tooltips = true
 ns.db.settings.tipDays = false; tooltip(GameTooltip, { id = 13511 }); eq(table.concat(GameTooltip.lines):find("Best time"), nil); ns.db.settings.tipDays = true
 eq(select(2, ns.Price(13468)), true, "uses the scan"); local A = Auctionator; Auctionator = nil; eq((ns.Price(13468)), 71000, "works without Auctionator"); 
-AuctionTimingWindow = nil; for _, k in ipairs({ "plan", "shop", "craft", "learn", "cd", "items", "profit", "settings" }) do ns.Show(k); run() end; Auctionator = A
+for _, k in ipairs({ "plan", "shop", "craft", "learn", "cd", "items", "profit", "settings" }) do ns.Show(k); run() end; Auctionator = A
 -- auction house opens the list
 AuctionTimingWindow:Hide(); fire("AUCTION_HOUSE_SHOW"); eq(AuctionTimingWindow:IsShown(), false, "nothing due"); ns.data.plan.buy[2].from = 0; fire("AUCTION_HOUSE_SHOW"); eq(AuctionTimingWindow:IsShown(), true, "opens at the auction house"); run()
 for _, k in ipairs({ "plan", "shop", "craft", "learn", "cd", "items", "profit", "settings" }) do ns.Show(k); run(); dump(OUT .. "/ui-" .. k .. ".json") end
