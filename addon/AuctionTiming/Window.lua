@@ -100,12 +100,14 @@ PAGES.craft = { "Best crafts", "Interface\\Icons\\Trade_Alchemy", function()
       local mine, now = ns.Knows(ns.char, b.s), ns.CraftProfit(r)
       if (not onlyMe or mine) then
         local s = {}; for i, c in ipairs(who) do s[i] = classColour(c) end
-        rows[#rows + 1] = { item = r.p, title = ns.Name(r.p), sub = (#s > 0 and table.concat(s, ", ") .. " · " or "") .. "buy " .. b.b .. ", sell " .. b.t, a = ns.Money(b.p * b.n), b = "for " .. num(b.n) .. (now and ", " .. ns.Money(now) .. " each today" or ""), aColour = C.good }
+        rows[#rows + 1] = { item = r.p, title = ns.Name(r.p), sub = (#s > 0 and table.concat(s, ", ") .. " · " or "") .. "buy materials " .. b.b .. ", sell " .. b.t, a = ns.Money(b.p * b.n) .. " profit", b = ns.Money(b.p) .. " each, if you make " .. num(b.n), aColour = C.good,
+          more = now and ("If you buy and sell today instead: %s %s each"):format(ns.Money(math.abs(now)), now < 0 and "loss" or "profit") }
       end
     end
   end
   list:Row({ icon = ns.PROFESSION_ICON.alchemy, title = onlyMe and "Showing what " .. ns.char.name .. " can make" or "Showing crafts for all your characters", sub = "Click to switch", onClick = function() onlyMe = not onlyMe; ns.Changed() end })
-  list:Head("Most profit this week", "If you buy and sell on those days")
+  list:Head("Most profit this week", "Total for the batch, after the auction cut")
+  if #rows > 0 then list:Note("Profit is what you’d make by buying and selling on the days shown. The amount to make is about as many as should sell without pushing the price down, or a week of cooldowns.") end
   for _, r in ipairs(rows) do list:Row(r) end
   if #rows == 0 then list:Note("Nothing to show. Open each profession window once so the addon can save your recipes, press Sync, and give the app a moment to work out your crafts.") end
 end }
