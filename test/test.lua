@@ -1,0 +1,48 @@
+dofile("mock.lua"); local DIR = "../addon/AuctionTiming"; local OUT = os.getenv("OUT") or "."
+local n = 0; local function eq(a, b, m) n = n + 1; if a ~= b then error((m or "") .. ": got " .. tostring(a) .. ", want " .. tostring(b), 2) end end
+local auct = { [765] = 9000, [13468] = 72000 }
+Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(c, id) assert(type(c) == "string" and type(id) == "number"); return auct[id] end, GetAuctionAgeByItemID = function() return 0 end, RegisterForDBUpdate = function(_, f) dbupdate = f end, MultiSearchExact = function(_, t) searched = t end } } }
+known = { [17187] = true, [17635] = true, [25146] = true }; cds = { [17187] = 7200 }
+local ns = load_addon(DIR)
+local function app() return { v = 1, made = NOW - 1800, house = "Alliance", zone = "Melbourne time", cut = .05,
+  items = { [13468] = { n = "Black Lotus", p = 71000, b = "Sat 9 AM", s = "Thu 6 PM", lo = 70000, hi = 82000 }, [13463] = { n = "Dreamfoil", p = 3281 }, [13511] = { n = "Flask of Distilled Wisdom", p = 157000, b = "Sunday around 11 PM", s = "Thursday around 6 PM", lo = 165300, hi = 181600 }, [12360] = { n = "Arcanite Bar", p = 246300 }, [12359] = { n = "Thorium Bar", p = 2200 }, [12363] = { n = "Arcane Crystal", p = 144900 }, [765] = { n = "Silverleaf", p = 100 } },
+  recipes = { [17187] = { p = 12360, q = 1, r = { 12359, 1, 12363, 1 }, c = 47, n = "Transmute: Arcanite", f = "alchemy" }, [17635] = { p = 13511, q = 1, r = { 13463, 20, 13468, 1 }, n = "Flask of Distilled Wisdom", f = "alchemy" } },
+  best = { { s = 17187, p = 85000, n = 6, b = "Saturday", t = "any day" }, { s = 17635, p = 15000, n = 10, b = "Sunday", t = "Thursday" } }, watch = { 13511, 12360 },
+  plan = { id = "p1", title = "Buy and craft with 500g", type = "craft", made = NOW - 3600, spend = 4990000, profit = 1550000, where = "On Alliance",
+    buy = { { key = "1", id = 13468, n = 10, max = 72700, when = "Sat, Jan 2, 6 PM to 11 PM", from = NOW - 5, own = 2 }, { key = "2", id = 13463, n = 200, max = 3300, when = "Sun, Jan 3, 6 PM to 11 PM", from = NOW + 86400 }, { key = "3", id = 13468, n = 5, max = 74000, when = "Sun, Jan 3, 6 PM to 11 PM", from = NOW + 86400 } },
+    craft = { { id = 13511, n = 10, who = "Brewina" }, { id = 12360, n = 6, who = "Brewina 3, Leafalt 3" } }, sell = { { id = 13511, n = 10, price = 181600, when = "Thu, Jan 7, 6 PM to 11 PM", from = NOW + 5 * 86400 } } } } end
+AuctionTimingData = app()
+AuctionTimingDB = { chars = { ["Leafalt-Realm12"] = { name = "Leafalt", realm = "Realm 12", faction = "Alliance", class = "DRUID", level = 60, cd = { [17187] = NOW - 100 }, profs = { alchemy = { n = 1, recipes = { [17187] = true } } }, bags = { [13468] = 3 } } } }
+bags = { [0] = { { 13468, 2 }, { 765, 20 } }, [6] = { { 13468, 4 } } }
+fire("ADDON_LOADED", "AuctionTiming"); fire("PLAYER_LOGIN"); run()
+eq(chat[1]:find("Transmute: Arcanite is ready on Leafalt", 1, true) ~= nil, true, "cooldown message"); eq(chat[2]:find("1 to buy, 0 to sell", 1, true) ~= nil, true, "due today")
+fire("TRADE_SKILL_SHOW"); run(); local c = AuctionTimingDB.chars["Brewina-Realm12"]
+eq(c.profs.alchemy.n, 3, "recipes"); eq(c.profs.alchemy.recipes[999], nil, "unlearned left out"); eq(c.cd[17187], NOW + 7200, "cooldown"); eq(c.cd[17635], nil, "no cooldown")
+fire("BANKFRAME_OPENED"); run(); eq((ns.Owned(13468)), 9, "owned across characters"); eq(c.bank[13468], 4, "bank")
+-- buying ticks the first line first, then spills to the next
+C_AuctionHouse.ConfirmCommoditiesPurchase(13468, 12); fire("COMMODITY_PURCHASE_SUCCEEDED"); run()
+local P = ns.Progress(); eq(P.bought["1"], 10); eq(P.bought["3"], 2); eq(ns.LeftToBuy(ns.data.plan.buy[3]), 3)
+C_AuctionHouse.ConfirmCommoditiesPurchase(13463, 50); fire("COMMODITY_PURCHASE_FAILED"); fire("COMMODITY_PURCHASE_SUCCEEDED"); eq(P.bought["2"], nil, "failed purchase not counted")
+-- mail: each counted once however often the box is read, also two equal sales
+inbox = { { kind = "seller", name = "Flask of Distilled Wisdom", bid = 180000, cut = 9000, n = 1, left = 29.9 }, { kind = "seller", name = "Flask of Distilled Wisdom", bid = 180000, cut = 9000, n = 1, left = 29.9 }, { kind = "buyer", name = "Black Lotus", id = 13468, bid = 700000, n = 10, left = 29 }, { kind = "seller_temp_invoice", name = "x", bid = 5, left = 30 } }
+fire("MAIL_SHOW"); run(); fire("MAIL_INBOX_UPDATE"); run(); eq(#AuctionTimingDB.sales, 2, "sales"); eq(#AuctionTimingDB.buys, 1, "buys")
+table.remove(inbox, 1); NOW = NOW + 600; for _, m in ipairs(inbox) do m.left = m.left - 600 / 86400 end; fire("MAIL_INBOX_UPDATE"); run(); eq(#AuctionTimingDB.sales, 2, "still two")
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 17635); run(); eq(P.made[13511], 1, "craft counted")
+local rows, sum = ns.Profit(NOW - 7 * 86400); eq(sum.sales, 360000); eq(sum.cut, 18000); eq(rows[1].cost, 2 * (20 * 3281 + 70000), "craft cost: paid for lotus, today's price for dreamfoil"); eq(sum.profit, 342000 - rows[1].cost)
+-- tooltip and its switches
+GameTooltip.lines = {}; tooltip(GameTooltip, { id = 13511 }); print(table.concat(GameTooltip.lines, "\n")); eq(#GameTooltip.lines > 6, true)
+GameTooltip.lines = {}; ns.db.settings.tooltips = false; tooltip(GameTooltip, { id = 13511 }); eq(#GameTooltip.lines, 0, "tooltips off"); ns.db.settings.tooltips = true
+ns.db.settings.tipDays = false; tooltip(GameTooltip, { id = 13511 }); eq(table.concat(GameTooltip.lines):find("Best time"), nil); ns.db.settings.tipDays = true
+eq(select(2, ns.Price(13468)), true, "uses the scan"); local A = Auctionator; Auctionator = nil; eq((ns.Price(13468)), 71000, "works without Auctionator"); 
+AuctionTimingWindow = nil; for _, k in ipairs({ "plan", "shop", "craft", "cd", "items", "profit", "settings" }) do ns.Show(k); run() end; Auctionator = A
+-- auction house opens the list
+AuctionTimingWindow:Hide(); fire("AUCTION_HOUSE_SHOW"); eq(AuctionTimingWindow:IsShown(), false, "nothing due"); ns.data.plan.buy[2].from = 0; fire("AUCTION_HOUSE_SHOW"); eq(AuctionTimingWindow:IsShown(), true, "opens at the auction house"); run()
+for _, k in ipairs({ "plan", "shop", "craft", "cd", "items", "profit", "settings" }) do ns.Show(k); run(); dump(OUT .. "/ui-" .. k .. ".json") end
+fire("AUCTION_HOUSE_CLOSED"); fire("PLAYER_LOGOUT"); eq(AuctionTimingDB.scan.Alliance.prices[13468][1], 72000, "scan saved")
+-- turning bag scan off forgets what was saved; a new plan starts clean; no data at all still opens
+ns.data.plan.id = "p2"; eq(next(ns.Progress().bought), nil, "new plan")
+ns.data = { items = {}, recipes = {}, best = {}, watch = {} }; for _, k in ipairs({ "plan", "shop", "craft", "cd", "items", "profit" }) do ns.Show(k); run() end
+-- write a saved file the way the game does, for the app's reader
+local function ser(v, t) if type(v) ~= "table" then return type(v) == "string" and ("%q"):format(v) or tostring(v) end; local o = {}; for i, x in ipairs(v) do o[#o + 1] = ser(x) .. ", -- [" .. i .. "]\n" end; for k, x in pairs(v) do if not (type(k) == "number" and k >= 1 and k <= #v and k % 1 == 0) then o[#o + 1] = "[" .. (type(k) == "string" and ("%q"):format(k) or k) .. "] = " .. ser(x) .. ",\n" end end; return "{\n" .. table.concat(o) .. "}" end
+local h = io.open(OUT .. "/saved.lua", "w"); h:write("\nAuctionTimingDB = " .. ser(AuctionTimingDB) .. "\n"); h:close()
+print("addon ok, " .. n .. " checks")

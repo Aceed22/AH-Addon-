@@ -1,0 +1,102 @@
+// ---------- desktop app: characters, scans and the addon ----------
+// Everything here stays quiet in a plain browser, where self.desktop doesn't exist.
+const D=self.desktop||null,cc=load('chars',{off:{},only:true,own:true});
+let dk={saves:[]},CH=[];
+const facName=()=>S.faction==='horde'?'Horde':'Alliance';
+function readSaves(st){dk=st;CH=[];
+  for(const s of st.saves||[])for(const [k,c] of Object.entries(s.db?.chars||{}))if(c&&c.name){const R=new Set();for(const p of Object.values(c.profs||{}))for(const i in p.recipes||{})R.add(+i);
+    CH.push({...c,key:s.account+'|'+k,acc:s.account,R})}
+  CH.sort((a,b)=>a.name<b.name?-1:1)}
+const allowed=()=>CH.filter(c=>S.faction==='neutral'||!c.faction||c.faction===facName()),crew=()=>allowed().filter(c=>!cc.off[c.key]&&c.R.size);
+const scoped=()=>cc.only&&crew().length>0;
+const who=r=>r?.spell?crew().filter(c=>c.R.has(r.spell)):[];
+const knows=r=>!scoped()||who(r).length>0;
+const craftsIt=id=>{const c=crafts[id];return !!(c?.on||(!c?.off&&(M.by.get(id)||[]).some(r=>who(r).length)))};
+const myProfs=()=>scoped()?[...new Set(RC.recipes.filter(r=>r.product&&who(r).length).map(r=>r.profession))]:ck.p;
+const hiddenCraft=P=>!scoped()&&ck.hide.includes(P.x.id);
+const names=l=>l.length<2?l.map(c=>c.name).join(''):l.slice(0,-1).map(c=>c.name).join(', ')+' and '+l.at(-1).name;
+const readyAt=(c,r)=>Math.max(0,+(c.cd?.[r.spell]||0));
+// Uses of a cooldown each character gets in the next week, counting one that is still running.
+const usesOf=(c,r,cool)=>cool>=20?Math.max(0,Math.floor((168-Math.max(0,(readyAt(c,r)-Date.now()/1000)/3600))/cool)):7;
+function share(n,step,l,r,cool){const k=l.map(c=>({c,n:0,max:cool?usesOf(c,r,cool)*step:Infinity}));for(let left=n,g=0;left>0&&g<1e4;g++){const t=k.filter(q=>q.n<q.max).sort((a,b)=>a.n-b.n)[0];if(!t)break;t.n+=step;left-=step}
+  const u=k.filter(q=>q.n);return u.length===1?u[0].c.name:u.map(q=>`${q.c.name} ${q.n}`).join(', ')}
+// When the last of n uses is done, with every character crafting side by side.
+function doneAt(bd,rounds,cool,l,r){const w=Math.max(0,...l.map(c=>readyAt(c,r)-bd))/3600;return bd+Math.ceil((w+Math.max(0,rounds-1)*cool)/24)*DAY}
+function owned(id){if(!cc.own)return 0;let n=0;const acc=new Set();for(const c of allowed()){if(cc.off[c.key])continue;n+=(c.bags?.[id]||0)+(c.bank?.[id]||0);acc.add(c.acc)}
+  for(const s of dk.saves||[])if(acc.has(s.account))n+=s.db?.warband?.[id]||0;return n}
+function scanOf(id){let b=null;for(const s of dk.saves||[]){const z=s.db?.scan?.[facName()],p=z?.prices?.[id];if(S.faction!=='neutral'&&p){const t=p[2]>0?z.at-p[2]*DAY:Math.min(z.at,z.scanned||z.at);if(!b||t>b.t)b={p:p[1],t}}}return b}
+const ago=t=>{const m=Math.max(0,Math.round((Date.now()/1000-t)/60));return m<60?`${m||1} minute${m>1?'s':''} ago`:m<2880?`${Math.round(m/60)} hour${Math.round(m/60)>1?'s':''} ago`:`${Math.round(m/1440)} days ago`};
+function crewPick(){const l=allowed().filter(c=>c.R.size);return `<fieldset class="pf"><legend>Your characters</legend>${l.map(c=>`<label class="chk"><input type="checkbox" data-ch="${esc(c.key)}" ${cc.off[c.key]?'':'checked'}> ${esc(c.name)} <small>${Object.values(c.profs||{}).map(p=>esc(p.name||'')).join(', ')}</small></label>`).join('')}</fieldset>`}
+const saveChars=()=>{save('chars',cc);resetPlans();render();push()};
+document.addEventListener('change',e=>{const k=e.target.dataset?.ch;if(k){if(e.target.checked)delete cc.off[k];else cc.off[k]=1;saveChars()}});
+
+// The plan you chose, in the shape the addon reads.
+let myPlan=load('myplan',null);
+function usePlan(q,ty,title){const own=new Map(),buy=[];let k=0;
+  const add=(id,n,max,any,ts)=>{const have=q.out[0].P?Math.min(n,(own.has(id)?own.get(id):own.set(id,owned(id)).get(id))):0;own.set(id,(own.get(id)||0)-have);
+    buy.push({key:String(++k),id,n:n-have,own:have,max:Math.ceil(max),when:any?'Any day, from now':span(ts),from:any?0:ts})};
+  if(q.out[0].P)for(const g of shopping(q))for(const e of g.items){if(e.t>0)add(e.id,e.n,e.t/e.q,g.any,g.ts)}
+  else for(const c of [...q.out].sort((a,b)=>a.bd-b.bd))add(c.x.id,c.n,c.cost,c.any,c.bd);
+  const saved=buy.reduce((t,b)=>t+b.own*b.max,0);
+  myPlan={id:String(Date.now()),title,type:ty,made:Math.floor(Date.now()/1000),house:S.region+M.house,spend:Math.round(q.cost-saved),profit:Math.round(q.profit),where:ty==='neutral'||ty==='ncraft'?'Neutral auction house':'On '+facName(),
+    buy:buy.filter(b=>b.n>0),craft:q.out[0].P?q.out.map(c=>({id:c.x.id,n:c.n,who:crewText(c)})):[],
+    sell:[...q.out].sort((a,b)=>a.sd-b.sd).map(c=>({id:c.x.id,n:c.n,price:Math.round(c.sale),when:c.sany?'Any day, once you have them':span(c.sd),from:c.sd}))};
+  save('myplan',myPlan);return push(1)}
+const crewText=c=>{const l=c.P?.crew||who(c.P?.r);return !l.length?'':c.P.cool?share(c.n,c.step,l,c.P.r,c.P.cool):names(l).replace(' and ',' or ')};
+// Materials for a craft plan, grouped by the day to buy them.
+function shopping(q){const g=new Map();for(const c of q.out){const k=c.any?'any':c.bd,f=c.cost/c.P.mats.reduce((t,y)=>t+y.q*y.lvl,0);if(!g.has(k))g.set(k,{ts:c.bd,any:c.any,m:new Map()});const mm=g.get(k).m;
+    for(const y of c.P.mats){const e=mm.get(y.id)||{name:y.name,id:y.id,own:y.own!=null,q:0,t:0};e.q+=y.q*c.n;e.t+=y.q*c.n*y.lvl*f;mm.set(y.id,e)}}
+  return [...g.values()].sort((a,b)=>a.ts-b.ts).map(w=>({ts:w.ts,any:w.any,items:[...w.m.values()].sort((a,b)=>b.t-a.t).map(e=>({...e,n:Math.ceil(e.q-1e-6)}))}))}
+
+// What the addon shows in the game. Worked out in small slices so the page stays responsive.
+let pushT,pushing=0;
+function push(now){if(!D)return Promise.resolve();clearTimeout(pushT);return new Promise(ok=>pushT=setTimeout(()=>exportData().then(ok,e=>ok({error:e.message})),now?0:2500))}
+async function exportData(){
+  if(!M||!dk.addon)return {skipped:1};const m=M,my=++pushing,items={},recipes={};let n=0;
+  for(const x of M.it.values()){if(++n%150===0){await new Promise(r=>setTimeout(r));if(M!==m||my!==pushing)return {skipped:1}}
+    const o=items[x.id]={n:x.name,p:Math.round(x.mkt)},F=liquid(x)||x.sold>=5||watch.includes(x.id)?flip(x.id):null;if(!F)continue;
+    const h=M.hours.get(x.id),a=h&&bestTime(nextDay(F.t.buy),h,'buy'),b=h&&bestTime(nextDay(F.t.sell),h,'sell');
+    o.b=a?a.txt:wn(F.t.buy);o.s=b?b.txt:wn(F.t.sell);o.lo=Math.round(F.cost);o.hi=Math.round(F.sale)}
+  for(const r of RC.recipes)if(r.product&&r.spell&&M.it.has(r.product))recipes[r.spell]={p:r.product,q:r.qty,r:r.reagents.flat(),n:r.name,f:r.profession,...(COOL[r.name]?{c:COOL[r.name]}:{})};
+  const best=ranked(false).filter(P=>!hiddenCraft(P)&&P.profit>0&&P.r.spell).sort((a,b)=>b.profit*b.n-a.profit*a.n).slice(0,40).map(P=>({s:P.r.spell,p:Math.round(P.profit),n:P.n,b:P.mt&&P.mt.level!=='weak'?wn(P.mt.buy):'any day',t:P.pt&&P.pt.level!=='weak'?wn(P.pt.sell):'any day'}));
+  return D.write({v:1,made:M.ts,house:S.faction==='neutral'?'Neutral':facName(),zone:zname(),cut:M.cut,items,recipes,best,watch,...(myPlan&&myPlan.house===S.region+M.house?{plan:myPlan}:{})})}
+
+// Profit from the auction mail the addon read.
+function profitOf(since){
+  const paid=new Map(),made=new Map(),rows=new Map(),z={sales:0,cut:0,spent:0,known:0,cost:0};const idOf=q=>q.id||(M.byName??=new Map(M.names.map(x=>[x.name,x.id]))).get(q.name);
+  const L=k=>(dk.saves||[]).flatMap(s=>Object.values(s.db?.[k]||{}));
+  for(const b of L('buys')){const i=idOf(b);if(i){const a=paid.get(i)||[0,0];a[0]+=b.n;a[1]+=b.gold;paid.set(i,a)}if(b.t>=since)z.spent+=b.gold}
+  for(const s of dk.saves||[])for(const k in s.db?.crafted||{}){const r=RC.recipes.find(q=>q.spell===+k);if(r)made.set(r.product,r)}
+  const each=i=>{const a=paid.get(i);return a?a[1]/a[0]:null},cost=i=>{const r=made.get(i);if(!r)return each(i);let t=0;for(const [m,q] of r.reagents){const p=each(m)??M.it.get(m)?.mkt;if(p==null)return null;t+=p*q}return t/r.qty};
+  for(const s of L('sales'))if(s.t>=since){const i=idOf(s),k=i||s.name,r=rows.get(k)||{id:i,name:s.name,n:0,net:0};r.n+=s.n;r.net+=s.gold-s.cut;rows.set(k,r);z.sales+=s.gold;z.cut+=s.cut}
+  for(const r of rows.values()){const c=r.id?cost(r.id):null;if(c!=null){r.cost=c*r.n;z.cost+=r.cost;z.known+=r.net}}
+  z.profit=z.known-z.cost;return {rows:[...rows.values()].sort((a,b)=>b.net-a.net),z}}
+
+let pspan=7;
+function viewChars(){
+  const el=$('p-chars'),a=dk.addon,l=CH,prof=c=>Object.entries(c.profs||{}).map(([k,p])=>`${esc(p.name||RC.professions[k]||k)}${p.skill?' '+p.skill:''}, ${p.n} recipes`).join('<br>')||'None saved yet';
+  const cds=c=>{const o=[];for(const r of RC.recipes)if(r.spell&&COOL[r.name]>=20&&c.R.has(r.spell)){const w=readyAt(c,r)-Date.now()/1000;o.push({r,w,v:M.it.get(r.product)?.mkt||0})}o.sort((p,q)=>q.v-p.v);return o.slice(0,4).map(({r,w})=>`${esc(r.name.replace('Transmute: ',''))}: ${w>0?`ready ${fmt(Date.now()/1000+w,{weekday:'short',hour:'numeric',minute:'2-digit'})}`:'<b class="gd">ready</b>'}`).join('<br>')||'–'};
+  const {rows,z}=profitOf(pspan?Date.now()/1000-pspan*DAY:0);
+  el.innerHTML=`<h2>Your characters</h2>
+  <section class="craft"><div class="hd"><h3>In-game addon</h3>${dk.root?`<button class="btn" id="ai">${!a?'Install the addon':a!==dk.latest?'Update the addon':'Install again'}</button>`:''}<button class="btn" id="af">${dk.root?'Change folder':'Choose my WoW folder'}</button></div>
+   <p>${!dk.root?'The app couldn’t find WoW: Forever. Choose your World of Warcraft folder, the one that has _forever_ inside it.':a?`Installed, version ${esc(a)}${a!==dk.latest?`. Version ${esc(dk.latest)} is ready`:''}.`:'Found WoW: Forever. Install the addon, then start the game, or restart it if it’s already running.'}</p>${dk.root?`<p class="cap">${esc(dk.root)}</p>`:''}<p id="am" role="status"></p>
+   ${!l.length?`<ol class="how"><li>Install the addon and start the game.</li><li>On each character, open each profession window once. Visit the bank if you want its contents counted.</li><li>Type <b>/at</b> and press <b>Sync</b>, or log out. The game only saves addon data at those times.</li></ol>`:''}</section>
+  ${l.length?`<div class="scroll"><table class="stack"><thead><tr><th>Use in plans</th><th>Character</th><th>Professions</th><th>Cooldowns</th><th>Last saved</th></tr></thead><tbody>${l.map(c=>`<tr><td data-l="Use in plans"><label class="chk"><input type="checkbox" data-ch="${esc(c.key)}" aria-label="Use ${esc(c.name)} in plans" ${cc.off[c.key]?'':'checked'}></label></td><td class="name" data-l="Character"><b>${esc(c.name)}</b><br><small>${esc([c.level&&'Level '+c.level,c.faction,c.realm].filter(Boolean).join(', '))}</small></td><td data-l="Professions">${prof(c)}</td><td data-l="Cooldowns">${cds(c)}</td><td data-l="Last saved">${c.seen?ago(c.seen):'–'}</td></tr>`).join('')}</tbody></table></div>
+   <p><label class="chk"><input type="checkbox" id="co" ${cc.only?'checked':''}> Only suggest crafts these characters know</label><br><label class="chk"><input type="checkbox" id="cw" ${cc.own?'checked':''}> Take materials I already own off the shopping list</label></p>
+   <p class="cap">Plans add your ticked characters together. Two alchemists who know Transmute: Arcanite count as twice the bars. Plans for ${esc(facName())} leave out characters on the other faction. Recipes, bags and cooldowns update each time you press Sync in the game or log out.</p>`:''}
+  <h2 class="gap">Sales and profit</h2>${rows.length||L0()?`<p><label class="num">Show <select id="pw"><option value="1">the last day</option><option value="7">the last 7 days</option><option value="30">the last 30 days</option><option value="0">everything saved</option></select></label></p>`:''}
+  ${rows.length?`<section class="craft"><div class="sum"><div><span>Profit on what you sold</span><strong class="${z.profit<0?'dn':'upp'}">${gold(z.profit)}</strong><dl class="bill"><dt>Sales</dt><dd>${gold(z.sales)}</dd><dt>Auction house cut</dt><dd>${gold(-z.cut)}</dd><dt>What those items cost you</dt><dd>${gold(-z.cost)}</dd></dl></div><div><span>Spent at the auction house</span><strong>${gold(z.spent)}</strong><small>Some of it may still be in your bags</small></div></div>
+   <div class="scroll"><table class="stack"><thead><tr><th>Item</th><th>Sold</th><th>You got</th><th>Cost you</th><th>Profit</th></tr></thead><tbody>${rows.slice(0,50).map(r=>`<tr><td class="name" data-l="Item">${r.id&&M.it.has(r.id)?il(r.id,r.name):esc(r.name||'?')}</td><td data-l="Sold">${r.n.toLocaleString()}</td><td data-l="You got">${gold(r.net)}</td><td data-l="Cost you">${r.cost==null?'Not known':gold(r.cost)}</td><td data-l="Profit">${r.cost==null?'–':`<b class="${r.net<r.cost?'':'gd'}">${gold(r.net-r.cost)}</b>`}</td></tr>`).join('')}</tbody></table></div>
+   <p class="cap">Cost is the average you paid for the item or its materials. Materials you gathered count at today’s price. Items with no known cost are left out of the profit, and so are listing deposits.</p></section>`:'<p>No sales in this time. The addon counts them by itself when you open a mailbox with auction mail in it, so there is nothing to type in.</p>'}
+  <h2 class="gap">Updates</h2><p>New patch notes and fixes come as a small update file, so you don’t need to install the app again.</p><button class="btn" id="uf">Load an update file</button> <span id="uo" role="status"></span>`;
+  $('uf').onclick=async()=>{const r=await D.update();if(r?.error&&$('uo'))$('uo').textContent=r.error};
+  const busy=async(b,t,f)=>{b.disabled=true;$('am').textContent=t;const r=await f();if(r?.state){readSaves(r.state);resetPlans();viewChars()}$('am').textContent=r?.message||r?.error||'';if(dk.addon)push(1)};
+  if($('ai'))$('ai').onclick=e=>busy(e.target,'Installing…',D.install);
+  $('af').onclick=e=>busy(e.target,'',D.choose).finally(()=>{if($('af'))$('af').disabled=false});
+  if($('co'))$('co').onchange=e=>{cc.only=e.target.checked;saveChars()};if($('cw'))$('cw').onchange=e=>{cc.own=e.target.checked;saveChars()};
+  if($('pw')){$('pw').value=pspan;$('pw').onchange=e=>{pspan=+e.target.value;viewChars()}}}
+const L0=()=>(dk.saves||[]).some(s=>Object.keys(s.db?.sales||{}).length);
+
+// ---------- start ----------
+if(!D&&S.tab==='chars')S.tab='item';
+if(D){document.querySelector('[data-t=chars]').hidden=false;const got=st=>{readSaves(st);resetPlans();if(M){if(!document.activeElement?.matches('input,select'))render();push()}};D.onState(got);D.state().then(got).finally(boot)}else boot();

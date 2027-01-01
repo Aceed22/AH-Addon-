@@ -1,0 +1,13 @@
+# Auction Timing
+
+Windows app and World of Warcraft: Forever addon that say when to buy, craft and sell.
+
+- `src/` the page shown in the app. `npm run page` builds it. `src/news.js` is the patch-note list.
+- `addon/AuctionTiming/` the in-game addon. Raise `## Version` in the .toc when it changes.
+- `main.js`, `wow.js`, `lua.js`, `preload.js` the desktop app.
+- `npm run dist` builds the installer on Windows. `npm run update-file` makes the small update file.
+- `test/` the addon against a mock game (`lua5.1 test.lua`) and the app against a made-up game folder (`npm run test:app`, and `test/smoke.js`, which needs no live prices).
+
+Every push builds the installer, installs it on Windows and tests it. On the default branch it then updates the release for the version in `package.json`, so raise that version for a new release.
+
+Prices: [Data by Umbral Market](https://umbralmarket.com/forever).

@@ -1,0 +1,279 @@
+-- The in-game window: plan, shopping, crafts, cooldowns, item look-up, profit and settings.
+local ADDON, ns = ...
+local W = ns.W
+local C = W.C
+local win, list, tabs, page, extra = nil, nil, {}, nil, {}
+local DAY = 86400
+
+local function classColour(c)
+  local k = c.class and (RAID_CLASS_COLORS or {})[c.class]
+  return k and ("|cff%02x%02x%02x%s|r"):format(k.r * 255, k.g * 255, k.b * 255, c.name) or c.name
+end
+local function num(n) return BreakUpLargeNumbers(math.floor(n + .5)) end
+local function toggleDone(key) return function() local p = ns.Progress(); p.done[key] = not p.done[key] or nil; ns.Changed() end end
+local function noData()
+  if ns.data.made then return end
+  list:Note("No prices here yet. Open the Auction Timing app on your computer, then press Sync at the top of this window.", C.ink)
+  return true
+end
+
+local PAGES = {}
+-- plan -----------------------------------------------------------------------
+PAGES.plan = { "My plan", "Interface\\Icons\\INV_Misc_Note_01", function()
+  if noData() then return end
+  local plan = ns.data.plan
+  if not plan then list:Note("You haven’t sent a plan yet. In the app, open Generate plan, type your gold, pick a plan and press “Use this plan”. Then press Sync here.", C.ink) return end
+  local p = ns.Progress()
+  list:Head(plan.title, "Made " .. date("%a %d %b", plan.made))
+  list:Row({ icon = "Interface\\Icons\\INV_Misc_Coin_01", title = "Expected profit, after the auction cut", sub = "You spend " .. ns.Money(plan.spend), a = ns.Money(plan.profit), aColour = C.good })
+  list:Head("1. Buy", plan.craft and #plan.craft > 0 and "Materials" or "")
+  for _, r in ipairs(plan.buy) do
+    local left = ns.LeftToBuy(r)
+    list:Row({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = r.when, a = ns.Money(r.max) .. " or less", b = left == 0 and "Done" or left < r.n and num(left) .. " left" or "each",
+      frac = (r.n - left) / r.n, done = left == 0, onCheck = toggleDone("b" .. r.key) })
+  end
+  if #plan.buy == 0 then list:Note("You already own all the materials.") end
+  if plan.craft and #plan.craft > 0 then
+    list:Head("2. Craft")
+    for _, r in ipairs(plan.craft) do
+      local made = p.made[r.id] or 0
+      list:Row({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = r.who or "", a = made > 0 and num(math.min(made, r.n)) .. " made" or "", frac = made / r.n, done = p.done["c" .. r.id] or made >= r.n, onCheck = toggleDone("c" .. r.id) })
+    end
+  end
+  list:Head((plan.craft and #plan.craft > 0 and "3" or "2") .. ". Sell", plan.where)
+  for _, r in ipairs(plan.sell) do
+    list:Row({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = r.when, a = ns.Money(r.price), b = "each", done = p.done["s" .. r.id], onCheck = toggleDone("s" .. r.id) })
+  end
+end }
+
+-- shopping -------------------------------------------------------------------
+local function searchable() return ns.atAuction and Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.MultiSearchExact end
+local function search(names)
+  local ok = pcall(Auctionator.API.v1.MultiSearchExact, ADDON, names)
+  if not ok then ns.Print("Auctionator couldn’t start that search. Open the auction house and try again.") end
+end
+PAGES.shop = { "Shopping list", "Interface\\Icons\\INV_Misc_Bag_10", function()
+  if noData() then return end
+  local plan = ns.data.plan
+  if not plan then list:Note("Send a plan from the app and its shopping list shows here.", C.ink) return end
+  local names, cost, open = {}, 0, {}
+  for _, r in ipairs(plan.buy) do local left = ns.LeftToBuy(r); if left > 0 then open[#open + 1] = { r, left }; names[#names + 1] = ns.Name(r.id); cost = cost + left * r.max end end
+  if #open == 0 then list:Note("Everything on the list is bought.", C.good) return end
+  list:Head("Left to buy", "About " .. ns.Money(cost))
+  if searchable() then
+    list:Row({ icon = "Interface\\Icons\\INV_Misc_Spyglass_03", title = "Search for all of these", sub = "Opens the results in Auctionator", onClick = function() search(names) end })
+  else
+    list:Note(Auctionator and "Open the auction house to search for these with one click." or "With Auctionator installed you can search for these with one click, and see prices from your own scans.")
+  end
+  for _, o in ipairs(open) do
+    local r, left = o[1], o[2]; local now, scan = ns.Price(r.id)
+    list:Row({ item = r.id, title = num(left) .. " × " .. ns.Name(r.id), sub = r.when .. (r.own and r.own > 0 and (" · you already have " .. num(r.own)) or ""),
+      a = "Pay up to " .. ns.Money(r.max), b = now and ((scan and "Scan: " or "Now: ") .. ns.Money(now)) or "", aColour = now and (now <= r.max and C.good or C.hi) or C.ink,
+      frac = (r.n - left) / r.n, onCheck = toggleDone("b" .. r.key), onClick = searchable() and function() search({ ns.Name(r.id) }) end or nil, hint = searchable() and "Click to search in Auctionator" or nil })
+  end
+end }
+
+-- crafts ---------------------------------------------------------------------
+local onlyMe = false
+PAGES.craft = { "Best crafts", "Interface\\Icons\\Trade_Alchemy", function()
+  if noData() then return end
+  local rows = {}
+  for _, b in ipairs(ns.data.best) do
+    local r = ns.data.recipes[b.s]
+    if r then
+      local who = {}
+      for _, c in pairs(ns.db.chars) do if c.faction == ns.char.faction and ns.Knows(c, b.s) then who[#who + 1] = c end end
+      local mine, now = ns.Knows(ns.char, b.s), ns.CraftProfit(r)
+      if (not onlyMe or mine) then
+        local s = {}; for i, c in ipairs(who) do s[i] = classColour(c) end
+        rows[#rows + 1] = { item = r.p, title = ns.Name(r.p), sub = (#s > 0 and table.concat(s, ", ") .. " · " or "") .. "buy " .. b.b .. ", sell " .. b.t, a = ns.Money(b.p * b.n), b = "for " .. num(b.n) .. (now and ", " .. ns.Money(now) .. " each today" or ""), aColour = C.good }
+      end
+    end
+  end
+  list:Row({ icon = ns.PROFESSION_ICON.alchemy, title = onlyMe and "Showing what " .. ns.char.name .. " can make" or "Showing crafts for all your characters", sub = "Click to switch", onClick = function() onlyMe = not onlyMe; ns.Changed() end })
+  list:Head("Most profit this week", "If you buy and sell on those days")
+  for _, r in ipairs(rows) do list:Row(r) end
+  if #rows == 0 then list:Note("Nothing to show. Open each profession window once so the addon can save your recipes, press Sync, and give the app a moment to work out your crafts.") end
+end }
+
+-- cooldowns ------------------------------------------------------------------
+PAGES.cd = { "Cooldowns", "Interface\\Icons\\INV_Misc_PocketWatch_01", function()
+  if noData() then return end
+  local chars, any = {}, false
+  for _, c in pairs(ns.db.chars) do chars[#chars + 1] = c end
+  table.sort(chars, function(a, b) return a.name < b.name end)
+  for _, c in ipairs(chars) do
+    local rows = {}
+    for spell, at in pairs(c.cd or {}) do local r = ns.data.recipes[spell]; if r and r.c and r.c >= 20 then rows[#rows + 1] = { r, math.max(0, at - time()) } end end
+    table.sort(rows, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end return (ns.CraftProfit(a[1]) or 0) > (ns.CraftProfit(b[1]) or 0) end)
+    if #rows > 0 then
+      any = true; list:Head(classColour(c), c.realm)
+      for _, x in ipairs(rows) do
+        local r, left = x[1], x[2]; local p = ns.CraftProfit(r)
+        list:Row({ item = r.p, title = r.n, sub = p and "Makes " .. ns.Money(p * r.q) .. " a use" or (r.c .. "-hour cooldown"), a = ns.Left(left), aColour = left == 0 and C.good or C.sand,
+          b = left > 0 and ns.When(time() + left) or "", frac = left > 0 and 1 - left / (r.c * 3600) or nil })
+      end
+    end
+  end
+  if not any then list:Note("No cooldown recipes saved yet. Log in to each character and open its profession window once.", C.ink) end
+end }
+
+-- items ----------------------------------------------------------------------
+PAGES.items = { "Look up an item", "Interface\\Icons\\INV_Misc_Spyglass_03", function()
+  if noData() then return end
+  local q, found = (extra.search:GetText() or ""):lower(), {}
+  if #q >= 2 then
+    for id, d in pairs(ns.data.items) do local at = d.n:lower():find(q, 1, true); if at then found[#found + 1] = { id, at, d.n } end end
+    table.sort(found, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end if #a[3] ~= #b[3] then return #a[3] < #b[3] end return a[3] < b[3] end)
+  else for _, id in ipairs(ns.data.watch) do if ns.data.items[id] then found[#found + 1] = { id } end end end
+  list:Head(#q >= 2 and "Results" or "Your watchlist", #found > 40 and "First 40 of " .. #found or "")
+  for i = 1, math.min(40, #found) do
+    local id = found[i][1]; local d, now, scan = ns.data.items[id], ns.Price(id)
+    list:Row({ item = id, title = d.n, sub = d.b and "Buy " .. d.b .. " · sell " .. d.s or "No steady best day", a = ns.Money(now), b = scan and "your scan" or "now", aColour = d.lo and now and (now <= d.lo and C.good or now >= d.hi and C.hi) or C.ink })
+  end
+  if #found == 0 then list:Note(#q >= 2 and "No item matches that." or "Type an item name above, or add items to your watchlist in the app.") end
+end }
+
+-- profit ---------------------------------------------------------------------
+local span = 7
+PAGES.profit = { "Profit", "Interface\\Icons\\INV_Misc_Coin_02", function()
+  local rows, sum = ns.Profit(time() - span * DAY)
+  list:Row({ icon = "Interface\\Icons\\INV_Misc_PocketWatch_02", title = span == 1 and "Last 24 hours" or "Last " .. span .. " days", sub = "Click to change", onClick = function() span = span == 1 and 7 or span == 7 and 30 or 1; ns.Changed() end })
+  if not ns.On("trackProfit") then list:Note("Profit tracking is off. You can turn it on in Settings.", C.ink) end
+  if #rows == 0 then list:Note("Nothing sold in this time. Sales are counted when you open a mailbox with the auction mail in it.", C.ink) return end
+  list:Row({ icon = "Interface\\Icons\\INV_Misc_Coin_01", title = "Profit on what you sold", sub = ("Sales %s, cut %s"):format(ns.Money(sum.sales), ns.Money(sum.cut)), a = ns.Money(sum.profit), aColour = sum.profit >= 0 and C.good or C.hi, b = "spent " .. ns.Money(sum.spent) })
+  list:Head("By item", "You got, after the cut")
+  for _, r in ipairs(rows) do
+    local p = r.cost and r.net - r.cost
+    list:Row({ item = r.id, title = num(r.n) .. " × " .. (r.name or "?"), sub = p and "Cost you about " .. ns.Money(r.cost) or "Cost not known", a = ns.Money(r.net), b = p and (p >= 0 and "profit " or "loss ") .. ns.Money(math.abs(p)) or "" })
+  end
+  list:Note("Cost is the average you paid for the item or its materials. Materials you gathered count at today’s price. Items with no known cost are left out of the profit.")
+end }
+
+-- settings -------------------------------------------------------------------
+local OPTIONS = {
+  { "Item tooltips" },
+  { "tooltips", "Add lines to item tooltips", "Turns all of the lines below on or off" },
+  { "tipDays", "Best time to buy and sell" }, { "tipPrices", "Price now and good prices" }, { "tipCraft", "Craft profit and who can make it" }, { "tipOwned", "How many you own, by character" },
+  { "Auction house and mail" },
+  { "openAtAuction", "Open the shopping list at the auction house", "Only when something is due to buy" }, { "trackProfit", "Track profit from auction mail", "Counts sales and purchases when you open a mailbox" },
+  { "scanBags", "Save what is in your bags and bank", "So plans skip materials you already own" },
+  { "Messages" },
+  { "loginSummary", "Say what is due today when you log in" }, { "cooldownChat", "Say when a cooldown is ready" }, { "cooldownSound", "Play a sound when a cooldown is ready" },
+  { "Window" }, { "minimap", "Show the minimap button" },
+}
+local function buildSettings(parent)
+  local s = CreateFrame("ScrollFrame", nil, parent); s:SetPoint("TOPLEFT"); s:SetPoint("BOTTOMRIGHT")
+  local body = CreateFrame("Frame", nil, s); body:SetSize(560, 10); s:SetScrollChild(body)
+  local y, all = 0, {}
+  for _, o in ipairs(OPTIONS) do
+    if #o == 1 then
+      y = y + (y > 0 and 12 or 0); local t = W.Text(body, 18, C.sand, "Title"); t:SetPoint("TOPLEFT", 2, -y); t:SetText(o[1]); y = y + 30
+    else
+      local b = W.Switch(body, o[2], o[3], function() return ns.db.settings[o[1]] end, function(v)
+        ns.db.settings[o[1]] = v; if o[1] == "minimap" then ns.MinimapButton() end
+        if o[1] == "scanBags" and not v then for _, c in pairs(ns.db.chars) do c.bags, c.bank = nil, nil end; ns.db.warband = nil end
+      end)
+      b:SetPoint("TOPLEFT", o[1]:find("^tip%u") and 24 or 0, -y); b:SetWidth(520); all[#all + 1] = b; y = y + b:GetHeight() + 2
+    end
+  end
+  body:SetHeight(y)
+  s:EnableMouseWheel(true); s:SetScript("OnMouseWheel", function(_, d) s:SetVerticalScroll(math.min(math.max(0, y - s:GetHeight()), math.max(0, s:GetVerticalScroll() - d * 50))) end)
+  s:SetScript("OnShow", function() for _, b in ipairs(all) do b:Draw() end end)
+  for _, b in ipairs(all) do b:Draw() end
+  return s
+end
+PAGES.settings = { "Settings", "Interface\\Icons\\INV_Misc_Gear_01" }
+
+-- window ---------------------------------------------------------------------
+local ORDER = { "plan", "shop", "craft", "cd", "items", "profit", "settings" }
+function ns.Refresh()
+  if not win or not win:IsShown() then return end
+  for k, b in pairs(tabs) do b.back:SetAlpha(k == page and 1 or 0); b.text:SetTextColor(unpack(k == page and C.sand or C.ink)) end
+  extra.box:SetShown(page == "items"); extra.settings:SetShown(page == "settings"); list:SetShown(page ~= "settings")
+  list:ClearAllPoints(); list:SetPoint("TOPLEFT", win.main, "TOPLEFT", 0, page == "items" and -46 or 0); list:SetPoint("BOTTOMRIGHT")
+  win.status:SetText(ns.data.made and ("Prices from %s, %s"):format(ns.When(ns.data.made), ns.data.house or "") or "No prices yet")
+  if page ~= "settings" then list:Start(); PAGES[page][3](); list:Stop() end
+end
+function ns.Show(p) ns.Build(); page = p or page or "plan"; win:Show(); list:Top(); ns.Refresh() end
+function ns.Toggle() ns.Build(); if win:IsShown() then win:Hide() else ns.Show() end end
+
+function ns.Build()
+  if win then return end
+  win = CreateFrame("Frame", "AuctionTimingWindow", UIParent); win:Hide()
+  win:SetSize(820, 580); win:SetFrameStrata("HIGH"); win:SetToplevel(true); win:SetClampedToScreen(true); win:SetMovable(true); win:EnableMouse(true)
+  local pos = ns.db.pos; if pos then win:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else win:SetPoint("CENTER") end
+  table.insert(UISpecialFrames, "AuctionTimingWindow") -- Escape closes it
+  W.Box(win, C.bg, .97); W.Box(win, C.line, 1, "BORDER", "Ring")
+  local head = CreateFrame("Frame", nil, win); head:SetPoint("TOPLEFT", 3, -3); head:SetPoint("TOPRIGHT", -3, -3); head:SetHeight(62)
+  W.Box(head, C.sea); local foot = W.Flat(head, C.sea, 1, "BACKGROUND"); foot:SetPoint("BOTTOMLEFT"); foot:SetPoint("BOTTOMRIGHT"); foot:SetHeight(22)
+  head:EnableMouse(true); head:RegisterForDrag("LeftButton")
+  head:SetScript("OnDragStart", function() win:StartMoving() end)
+  head:SetScript("OnDragStop", function() win:StopMovingOrSizing(); local a, _, b, x, y = win:GetPoint(); ns.db.pos = { a, b, x, y } end)
+  local logo = W.Icon(head, 38); logo:SetPoint("LEFT", 14, 0); logo:SetTexture("Interface\\Icons\\INV_Misc_PocketWatch_01"); logo.edge:SetColorTexture(unpack(C.sand))
+  local title = W.Text(head, 24, C.ink, "Title"); title:SetPoint("TOPLEFT", 64, -10); title:SetText("Auction house timing")
+  win.status = W.Text(head, 12, { .75, .88, .89 }); win.status:SetPoint("TOPLEFT", 65, -38)
+  local close = W.Button(head, "×", 30, function() win:Hide() end); close:SetPoint("RIGHT", -14, 0); close.text:SetFont(W.MEDIA .. "Bold.ttf", 20, "")
+  local sync = W.Button(head, "Sync", 74, function() ReloadUI() end); sync:SetPoint("RIGHT", close, "LEFT", -8, 0)
+  W.Hint(sync, "Sync with the app", "Saves your recipes, bags, sales and Auctionator prices for the app, and loads the newest prices and plan. This reloads the interface, the same as /reload.")
+  local side = CreateFrame("Frame", nil, win); side:SetPoint("TOPLEFT", 14, -80); side:SetPoint("BOTTOMLEFT", 14, 14); side:SetWidth(176)
+  for i, k in ipairs(ORDER) do
+    local b = CreateFrame("Button", nil, side); b:SetSize(176, 42); b:SetPoint("TOPLEFT", 0, -(i - 1) * 46)
+    b.back = W.Box(b, C.pan2); b.hover = W.Box(b, C.pan, 1, "BACKGROUND"); b.hover:Hide()
+    b.icon = W.Icon(b, 28); b.icon:SetPoint("LEFT", 8, 0); b.icon:SetTexture(PAGES[k][2]); b.icon:EnableMouse(false)
+    b.text = W.Text(b, 14, C.ink, "Bold"); b.text:SetPoint("LEFT", 46, 0); b.text:SetText(PAGES[k][1])
+    b:SetScript("OnEnter", function() if k ~= page then b.hover:Show() end end); b:SetScript("OnLeave", function() b.hover:Hide() end)
+    b:SetScript("OnClick", function() b.hover:Hide(); page = k; list:Top(); ns.Refresh(); PlaySound(SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB or 841) end)
+    tabs[k] = b
+  end
+  win.main = CreateFrame("Frame", nil, win); win.main:SetPoint("TOPLEFT", 206, -80); win.main:SetPoint("BOTTOMRIGHT", -14, 14)
+  list = W.List(win.main); list:SetPoint("TOPLEFT"); list:SetPoint("BOTTOMRIGHT")
+  extra.box = CreateFrame("Frame", nil, win.main); extra.box:SetPoint("TOPLEFT"); extra.box:SetPoint("TOPRIGHT", -12, 0); extra.box:SetHeight(38); W.Box(extra.box, C.pan2)
+  extra.search = CreateFrame("EditBox", nil, extra.box); extra.search:SetPoint("TOPLEFT", 14, 0); extra.search:SetPoint("BOTTOMRIGHT", -14, 0); extra.search:SetAutoFocus(false)
+  extra.search:SetFont(W.MEDIA .. "Body.ttf", 15, ""); extra.search:SetTextColor(unpack(C.ink))
+  local ghost = W.Text(extra.box, 15, C.mut); ghost:SetPoint("LEFT", 14, 0); ghost:SetText("Search for an item, such as Black Lotus")
+  extra.search:SetScript("OnTextChanged", function(s) ghost:SetShown(s:GetText() == ""); list:Top(); ns.Changed() end)
+  extra.search:SetScript("OnEscapePressed", function(s) s:SetText(""); s:ClearFocus() end); extra.search:SetScript("OnEnterPressed", function(s) s:ClearFocus() end)
+  extra.settings = buildSettings(win.main)
+  win:SetScript("OnShow", ns.Refresh)
+end
+
+-- auction house, login and minimap ------------------------------------------
+local openedForYou
+function ns.AuctionOpened()
+  if ns.On("openAtAuction") and ns.data.plan and not (win and win:IsShown()) then
+    for _, r in ipairs(ns.data.plan.buy) do if ns.LeftToBuy(r) > 0 and (r.from or 0) <= time() then openedForYou = true; ns.Show("shop") return end end
+  end
+  ns.Changed()
+end
+function ns.AuctionClosed() if openedForYou and win then win:Hide() end; openedForYou = nil; ns.Changed() end
+
+local mini
+function ns.MinimapButton()
+  if not ns.On("minimap") then if mini then mini:Hide() end return end
+  if not mini then
+    mini = CreateFrame("Button", "AuctionTimingMinimapButton", Minimap); mini:SetSize(32, 32); mini:SetFrameStrata("MEDIUM"); mini:SetFrameLevel(8)
+    local i = mini:CreateTexture(nil, "BACKGROUND"); i:SetTexture("Interface\\Icons\\INV_Misc_PocketWatch_01"); i:SetSize(20, 20); i:SetPoint("CENTER"); i:SetTexCoord(.07, .93, .07, .93)
+    local o = mini:CreateTexture(nil, "OVERLAY"); o:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder"); o:SetSize(54, 54); o:SetPoint("TOPLEFT")
+    local function place() local a = math.rad(ns.db.angle or 200); local r = Minimap:GetWidth() / 2 + 6; mini:ClearAllPoints(); mini:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r) end
+    mini:RegisterForDrag("LeftButton")
+    mini:SetScript("OnDragStart", function(s) s:SetScript("OnUpdate", function()
+      local x, y = Minimap:GetCenter(); local cx, cy = GetCursorPosition(); local k = Minimap:GetEffectiveScale()
+      ns.db.angle = math.deg(math.atan2(cy / k - y, cx / k - x)); place() end) end)
+    mini:SetScript("OnDragStop", function(s) s:SetScript("OnUpdate", nil) end)
+    mini:SetScript("OnClick", ns.Toggle); W.Hint(mini, "Auction Timing", "Click to open. Drag to move."); place()
+  end
+  mini:Show()
+end
+
+function ns.Login()
+  ns.MinimapButton()
+  C_Timer.After(6, function()
+    if not ns.On("loginSummary") or not ns.data.plan then return end
+    local now, buy, sell = time(), 0, 0
+    local p = ns.Progress()
+    for _, r in ipairs(ns.data.plan.buy) do if ns.LeftToBuy(r) > 0 and (r.from or 0) <= now then buy = buy + 1 end end
+    for _, r in ipairs(ns.data.plan.sell) do if not p.done["s" .. r.id] and (r.from or 0) <= now then sell = sell + 1 end end
+    if buy + sell > 0 then ns.Print(("due now: %d to buy, %d to sell. Type /at to see them."):format(buy, sell)) end
+  end)
+end

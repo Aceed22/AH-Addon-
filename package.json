@@ -1,0 +1,27 @@
+{
+  "name": "auction-timing",
+  "productName": "Auction Timing",
+  "version": "1.0.0",
+  "description": "Auction house timing for WoW: Forever",
+  "author": "Auction Timing",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "page": "node src/build.js page/index.html",
+    "start": "npm run page && electron .",
+    "dist": "npm run page && electron-builder --win nsis --publish never",
+    "update-file": "npm run page && node pack.js auction-timing-update.json",
+    "test:app": "node test/app.js"
+  },
+  "devDependencies": { "electron": "45.8.3", "electron-builder": "26.18.0", "playwright-core": "1.66.1" },
+  "build": {
+    "appId": "app.auctiontiming",
+    "files": ["main.js", "preload.js", "wow.js", "lua.js", "page/**", "icon.png"],
+    "extraResources": [{ "from": "addon", "to": "addon" }],
+    "electronLanguages": ["en-US"],
+    "npmRebuild": false,
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "icon.ico" },
+    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "Auction-Timing-Setup.${ext}", "shortcutName": "Auction Timing", "createDesktopShortcut": "always" }
+  }
+}

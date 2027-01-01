@@ -1,0 +1,227 @@
+-- Reads recipes, cooldowns, bags, the bank, Auctionator prices and auction mail.
+local ADDON, ns = ...
+local function secret(v) return issecretvalue and issecretvalue(v) end
+
+-- recipes -----------------------------------------------------------------
+-- The game only lists recipes while a profession window is open.
+local KEY = { [171] = "alchemy", [164] = "blacksmithing", [185] = "cooking", [333] = "enchanting", [202] = "engineering", [129] = "first-aid",
+  [356] = "fishing", [182] = "herbalism", [165] = "leatherworking", [186] = "mining", [393] = "skinning", [197] = "tailoring" }
+ns.PROFESSION_ICON = { alchemy = 136240, blacksmithing = 136241, cooking = 133971, enchanting = 136244, engineering = 136243, ["first-aid"] = 135966,
+  leatherworking = 133611, mining = 136248, tailoring = 136249 }
+
+local function yes(fn) return fn and fn() end
+function ns.ScanRecipes()
+  local T = C_TradeSkillUI
+  if not ns.char or yes(T.IsTradeSkillLinked) or yes(T.IsTradeSkillGuild) or yes(T.IsNPCCrafting) then return end
+  local base = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+  if not base then return end
+  local key = KEY[base.professionID] or KEY[base.parentProfessionID or 0] or KEY[base.profession or 0]
+  if not key then return end
+  local known, n = {}, 0
+  for _, id in ipairs(T.GetAllRecipeIDs() or {}) do
+    local info = T.GetRecipeInfo(id)
+    if info and info.learned then known[id] = true; n = n + 1 end
+  end
+  if n == 0 then return end -- the list is not ready yet
+  local old = ns.char.profs[key]
+  ns.char.profs[key] = { name = base.professionName, skill = base.skillLevel, max = base.maxSkillLevel, recipes = known, n = n, at = time() }
+  ns.ScanCooldowns()
+  if not old or old.n ~= n then
+    ns.Print(("saved %d %s recipes for %s. Use Sync in /at to send them to the app."):format(n, base.professionName or key, ns.char.name))
+  end
+  ns.Changed()
+end
+
+-- cooldowns ---------------------------------------------------------------
+function ns.Knows(c, spell)
+  for _, p in pairs(c.profs or {}) do if p.recipes and p.recipes[spell] then return true end end
+end
+local function remaining(spell)
+  local T = C_TradeSkillUI
+  local cd = T and T.GetRecipeCooldown and T.GetRecipeCooldown(spell)
+  if type(cd) == "number" and not secret(cd) and cd > 60 then return cd end
+  local i = C_Spell and C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(spell)
+  if i and not secret(i.startTime) and not secret(i.duration) and (i.duration or 0) > 60 then return i.startTime + i.duration - GetTime() end
+  return 0
+end
+function ns.ScanCooldowns()
+  if not ns.char then return end
+  for spell, r in pairs(ns.data.recipes) do
+    if r.c and ns.Knows(ns.char, spell) then
+      local left = remaining(spell)
+      -- Keep a saved time that has not passed: right after login the game can still answer zero.
+      if left > 0 then ns.char.cd[spell] = time() + math.floor(left)
+      elseif not ns.char.cd[spell] then ns.char.cd[spell] = 0 end
+    end
+  end
+  ns.Changed()
+end
+local told = {}
+local function announce()
+  if ns.On("cooldownChat") or ns.On("cooldownSound") then
+    for key, c in pairs(ns.db.chars) do
+      for spell, at in pairs(c.cd or {}) do
+        local r, id = ns.data.recipes[spell], key .. spell .. at
+        if r and at > 0 and at <= time() and at > time() - 86400 * 2 and not told[id] and (c.told and c.told[spell]) ~= at then
+          c.told = c.told or {}; told[id], c.told[spell] = true, at
+          if ns.On("cooldownChat") then ns.Print(("%s is ready on %s."):format(r.n, c.name)) end
+          if ns.On("cooldownSound") then PlaySound(SOUNDKIT and SOUNDKIT.READY_CHECK or 8960) end
+        end
+      end
+    end
+  end
+end
+
+-- bags and bank -----------------------------------------------------------
+local BANK, SHARED = {}, {}
+for k, v in pairs(Enum.BagIndex) do
+  if k:find("^CharacterBankTab_") then BANK[#BANK + 1] = v elseif k:find("^AccountBankTab_") then SHARED[#SHARED + 1] = v end
+end
+local function count(bags)
+  local out, slots = {}, 0
+  for _, bag in ipairs(bags) do
+    local n = C_Container.GetContainerNumSlots(bag) or 0
+    slots = slots + n
+    for slot = 1, n do
+      local i = C_Container.GetContainerItemInfo(bag, slot)
+      if i and i.itemID and not i.isBound then out[i.itemID] = (out[i.itemID] or 0) + (i.stackCount or 1) end
+    end
+  end
+  return out, slots
+end
+local bankOpen
+local function scanBags()
+  if not ns.char or not ns.On("scanBags") then return end
+  ns.char.bags = count({ 0, 1, 2, 3, 4, 5 })
+  if bankOpen then
+    local b, n = count(BANK); if n > 0 then ns.char.bank, ns.char.bankAt = b, time() end
+    local s, m = count(SHARED); if m > 0 then ns.db.warband = s end
+  end
+  ns.Changed()
+end
+
+-- Auctionator -------------------------------------------------------------
+-- Copied into our own saved file so the app can read it.
+local function saveScan()
+  if not ns.char then return end
+  local out, n = {}, 0
+  for id in pairs(ns.data.items) do
+    local p, age = ns.Scanned(id)
+    if p and age and age <= 7 then out[id] = { p, age }; n = n + 1 end
+  end
+  if n > 0 then ns.db.scan[ns.char.faction or "Neutral"] = { at = time(), scanned = ns.db.scannedAt, prices = out } end
+end
+
+-- buying: fills in the plan as you go --------------------------------------
+local pending
+local AH = C_AuctionHouse
+hooksecurefunc(AH, "ConfirmCommoditiesPurchase", function(id, n) pending = { id, n } end)
+if AH.PlaceBid then
+  local bids = {}
+  hooksecurefunc(AH, "PlaceBid", function(auction) 
+    local i = AH.GetAuctionInfoByID and AH.GetAuctionInfoByID(auction)
+    if i and i.itemKey then bids[auction] = i.itemKey.itemID end
+  end)
+  ns.BidItem = function(auction) local id = bids[auction]; bids[auction] = nil; return id end
+end
+
+-- auction mail: sales and purchases ---------------------------------------
+-- Every mail is counted once. It is recognised by what it says and when it will expire.
+local function entry(list, key, expires, used)
+  for _, e in ipairs(list) do if e.k == key and math.abs(e.x - expires) < 120 and not used[e] then used[e] = true; return e end end
+end
+local function readMail()
+  if not ns.char or not ns.On("trackProfit") then return end
+  local used, seen = {}, ns.db.seen
+  for i = 1, GetInboxNumItems() do
+    local kind, name, _, bid, _, _, cut, _, _, _, n = GetInboxInvoiceInfo(i)
+    if kind == "seller" or kind == "buyer" then
+      local id, have = nil, nil
+      if kind == "buyer" then local _, item, _, c = GetInboxItem(i, 1); id, have = item, c end
+      local left = select(7, GetInboxHeaderInfo(i)) or 30
+      local key, expires = table.concat({ ns.charKey, kind, name or "?", bid or 0, n or have or 1 }, "|"), time() + left * 86400
+      if not entry(seen, key, expires, used) then
+        local e = { k = key, x = expires }
+        seen[#seen + 1], used[e] = e, true
+        local row = { t = time(), who = ns.char.name, name = name, id = id, n = math.max(1, n and n > 0 and n or have or 1), gold = bid or 0, cut = cut or 0 }
+        table.insert(kind == "seller" and ns.db.sales or ns.db.buys, row)
+      end
+    end
+  end
+  ns.Changed()
+end
+local function tidy()
+  local function keep(list, f) local o = {}; for _, e in ipairs(list) do if f(e) then o[#o + 1] = e end end; return o end
+  ns.db.seen = keep(ns.db.seen, function(e) return e.x > time() - 86400 end)
+  for _, k in ipairs({ "sales", "buys" }) do ns.db[k] = keep(ns.db[k], function(e) return e.t > time() - 180 * 86400 end) end
+end
+
+local byName
+local function idOf(row)
+  if row.id then return row.id end
+  if not byName then byName = {}; for id, d in pairs(ns.data.items) do byName[d.n] = id end end
+  row.id = byName[row.name]
+  return row.id
+end
+-- Sales since a time, by item, each with what the sold items cost: what you paid, or the materials, or today's price.
+function ns.Profit(since)
+  local paid = {}
+  for _, b in ipairs(ns.db.buys) do local id = idOf(b); if id then local a = paid[id] or { 0, 0 }; paid[id] = a; a[1], a[2] = a[1] + b.n, a[2] + b.gold end end
+  local made = {}
+  for spell, r in pairs(ns.data.recipes) do if ns.db.crafted[spell] then made[r.p] = r end end
+  local function cost(id)
+    if made[id] then local t = 0; for i = 1, #made[id].r, 2 do local m = made[id].r[i]; local a = paid[m]
+      local p = a and a[2] / a[1] or ns.Price(m); if not p then return end; t = t + p * made[id].r[i + 1] end; return t / made[id].q end
+    local a = paid[id]; if a then return a[2] / a[1] end
+  end
+  local rows, by, sum = {}, {}, { sales = 0, cut = 0, cost = 0, spent = 0, known = 0 }
+  for _, s in ipairs(ns.db.sales) do if s.t >= since then
+    local id = idOf(s); local k = id or s.name
+    local r = by[k]; if not r then r = { id = id, name = s.name, n = 0, net = 0 }; by[k] = r; rows[#rows + 1] = r end
+    r.n, r.net = r.n + s.n, r.net + s.gold - s.cut
+    sum.sales, sum.cut = sum.sales + s.gold, sum.cut + s.cut
+  end end
+  for _, b in ipairs(ns.db.buys) do if b.t >= since then sum.spent = sum.spent + b.gold end end
+  for _, r in ipairs(rows) do local c = r.id and cost(r.id); if c then r.cost = c * r.n; sum.cost = sum.cost + r.cost; sum.known = sum.known + r.net end end
+  sum.profit = sum.known - sum.cost
+  table.sort(rows, function(a, b) return a.net > b.net end)
+  return rows, sum
+end
+
+-- events ------------------------------------------------------------------
+local function later(fn, wait) local on; return function() if on then return end; on = true; C_Timer.After(wait, function() on = nil; fn() end) end end
+local recipes, bags, mail = later(function() ns.ScanRecipes() end, 1), later(scanBags, 0.5), later(readMail, 0.3)
+local f = CreateFrame("Frame")
+local H = {
+  TRADE_SKILL_SHOW = recipes, TRADE_SKILL_LIST_UPDATE = recipes, NEW_RECIPE_LEARNED = recipes,
+  BAG_UPDATE_DELAYED = bags,
+  BANKFRAME_OPENED = function() bankOpen = true; bags() end,
+  BANKFRAME_CLOSED = function() bankOpen = nil end,
+  MAIL_SHOW = mail, MAIL_INBOX_UPDATE = mail,
+  PLAYER_LOGOUT = saveScan,
+  AUCTION_HOUSE_SHOW = function() ns.atAuction = true; if ns.AuctionOpened then ns.AuctionOpened() end end,
+  AUCTION_HOUSE_CLOSED = function() ns.atAuction, pending = nil, nil; if ns.AuctionClosed then ns.AuctionClosed() end end,
+  COMMODITY_PURCHASE_SUCCEEDED = function() if pending then ns.Bought(pending[1], pending[2] or 0); pending = nil; ns.Changed() end end,
+  COMMODITY_PURCHASE_FAILED = function() pending = nil end,
+  AUCTION_HOUSE_PURCHASE_COMPLETED = function(a) local id = ns.BidItem and ns.BidItem(a); if id then ns.Bought(id, 1); ns.Changed() end end,
+  UNIT_SPELLCAST_SUCCEEDED = function(_, _, spell)
+    if secret(spell) then return end
+    local r = ns.data.recipes[spell]
+    if not r or not ns.Knows(ns.char, spell) then return end
+    ns.db.crafted[spell] = (ns.db.crafted[spell] or 0) + 1
+    local p = ns.Progress(); if p then p.made[r.p] = (p.made[r.p] or 0) + r.q end
+    if r.c then C_Timer.After(1.5, ns.ScanCooldowns) end
+    ns.Changed()
+  end,
+}
+f:SetScript("OnEvent", function(_, event, ...) if ns.char then H[event](...) end end)
+function ns.Start()
+  for e in pairs(H) do if e == "UNIT_SPELLCAST_SUCCEEDED" then f:RegisterUnitEvent(e, "player") else f:RegisterEvent(e) end end
+  tidy(); bags()
+  if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.RegisterForDBUpdate then
+    pcall(Auctionator.API.v1.RegisterForDBUpdate, ADDON, function() ns.db.scannedAt = time(); ns.Changed() end)
+  end
+  C_Timer.After(4, function() ns.ScanCooldowns(); announce() end)
+  C_Timer.NewTicker(60, announce)
+  if ns.Login then ns.Login() end
+end

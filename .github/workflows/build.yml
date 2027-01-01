@@ -1,0 +1,56 @@
+# Builds the Windows installer, tests it on real Windows, and puts it on the Releases page.
+name: Build
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-${{ github.ref }}
+jobs:
+  addon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - run: cd test && OUT=/tmp TZ=Australia/Melbourne lua5.1 test.lua
+  windows:
+    needs: addon
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run dist
+      - name: Install it and run the installed app
+        shell: pwsh
+        run: |
+          Start-Process dist/Auction-Timing-Setup.exe -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Auction Timing.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'The installer did not install the app' }
+          Get-Process 'Auction Timing' -ErrorAction SilentlyContinue | Stop-Process -Force
+          node test/smoke.js $exe.FullName
+          if ($LASTEXITCODE) { exit 1 }
+          node test/app.js $exe.FullName
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshot
+          path: smoke.png
+          if-no-files-found: ignore
+      - run: node pack.js auction-timing-update.json
+      - name: Release
+        if: github.ref_name == github.event.repository.default_branch
+        shell: bash
+        run: |
+          V="v$(node -p "require('./package.json').version")"
+          gh release view "$V" >/dev/null 2>&1 || gh release create "$V" --target "$GITHUB_SHA" --title "Auction Timing $V" --notes "Download Auction-Timing-Setup.exe and run it. Already installed? Load auction-timing-update.json on the Characters tab instead."
+          gh release upload "$V" dist/Auction-Timing-Setup.exe auction-timing-update.json --clobber
