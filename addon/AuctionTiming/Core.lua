@@ -62,16 +62,35 @@ function ns.Price(id)
   return d and d.p or p, false
 end
 
--- What one craft of a recipe makes at today's prices, after the cut. nil when a price is missing.
+-- The cheaper of buying an item or making it with a recipe someone here knows. Second value: true when making it is cheaper.
+local function known(spell)
+  for _, c in pairs(ns.db.chars) do if (not c.faction or c.faction == ns.char.faction) and ns.Knows(c, spell) then return true end end
+end
+function ns.Cost(id, depth)
+  local best, made = ns.Price(id), false
+  depth = depth or 0
+  if depth > 4 then return best, false end
+  if not ns.byProduct then ns.IndexRecipes() end
+  for _, spell in ipairs(ns.byProduct[id] or {}) do
+    local r = ns.data.recipes[spell]
+    if not r.c and known(spell) then
+      local t = (r.g or 0) * r.q
+      for i = 1, #r.r, 2 do local p = ns.Cost(r.r[i], depth + 1); t = p and t and t + p * r.r[i + 1] end
+      if t and (not best or t / r.q < best * .95) then best, made = t / r.q, true end
+    end
+  end
+  return best, made
+end
+-- What one craft of a recipe makes at today's prices, after the cut and its share of a crafting table. nil when a price is missing.
 function ns.CraftProfit(r)
   local out = ns.Price(r.p)
   if not out then return end
   local cost = 0
   for i = 1, #r.r, 2 do
-    local p = ns.Price(r.r[i]); if not p then return end
+    local p = ns.Cost(r.r[i]); if not p then return end
     cost = cost + p * r.r[i + 1]
   end
-  cost = cost / r.q
+  cost = cost / r.q + (r.g or 0)
   return out * (1 - (ns.data.cut or 0.05)) - cost, cost
 end
 
@@ -140,7 +159,7 @@ f:SetScript("OnEvent", function(_, event, arg)
     local db = type(AuctionTimingDB) == "table" and AuctionTimingDB or {}
     AuctionTimingDB, ns.db = db, db
     db.v = 1
-    for _, k in ipairs({ "settings", "chars", "sales", "buys", "seen", "crafted", "scan" }) do db[k] = db[k] or {} end
+    for _, k in ipairs({ "settings", "chars", "sales", "buys", "seen", "crafted", "scan", "craftInfo" }) do db[k] = db[k] or {} end
     for k, v in pairs(ns.DEFAULTS) do if db.settings[k] == nil then db.settings[k] = v end end
     if type(AuctionTimingData) == "table" and AuctionTimingData.v == 1 then ns.data = AuctionTimingData end
   elseif event == "PLAYER_LOGIN" then

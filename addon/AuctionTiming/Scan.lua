@@ -10,6 +10,21 @@ ns.PROFESSION_ICON = { alchemy = 136240, blacksmithing = 136241, cooking = 13397
   leatherworking = 133611, mining = 136248, tailoring = 136249 }
 
 local function yes(fn) return fn and fn() end
+-- Where a recipe has to be made and how long it takes, for the app. s is "" when it can be made anywhere.
+local function craftInfo(id)
+  local T, out = C_TradeSkillUI, {}
+  if T.GetRecipeRequirements then
+    local ok, list = pcall(T.GetRecipeRequirements, id)
+    if ok and type(list) == "table" then
+      local names, focus = {}, Enum.RecipeRequirementType and Enum.RecipeRequirementType.SpellFocus
+      for _, q in ipairs(list) do if q.name and not secret(q.name) and (focus == nil or q.type == focus) then names[#names + 1] = q.name end end
+      out.s = table.concat(names, ", ")
+    end
+  end
+  local i = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(id)
+  if i and i.castTime and not secret(i.castTime) and i.castTime > 0 then out.t = i.castTime / 1000 end
+  return (out.s or out.t) and out or nil
+end
 function ns.ScanRecipes()
   local T = C_TradeSkillUI
   if not ns.char or yes(T.IsTradeSkillLinked) or yes(T.IsTradeSkillGuild) or yes(T.IsNPCCrafting) then return end
@@ -20,7 +35,7 @@ function ns.ScanRecipes()
   local known, n = {}, 0
   for _, id in ipairs(T.GetAllRecipeIDs() or {}) do
     local info = T.GetRecipeInfo(id)
-    if info and info.learned then known[id] = true; n = n + 1 end
+    if info and info.learned then known[id] = true; n = n + 1; ns.db.craftInfo[id] = craftInfo(id) or ns.db.craftInfo[id] end
   end
   if n == 0 then return end -- the list is not ready yet
   local old = ns.char.profs[key]
@@ -33,7 +48,13 @@ function ns.ScanRecipes()
 end
 
 -- cooldowns ---------------------------------------------------------------
+-- Tools that make something on their own cooldown: item, what it makes, the profession and skill it needs. The numbers match the app's.
+local TOOLS = { [15846] = { spell = 19566, makes = 15409, prof = "leatherworking", skill = 250, c = 71 } } -- Salt Shaker
 function ns.Knows(c, spell)
+  for item, t in pairs(TOOLS) do if t.spell == spell then
+    local p = c.profs and c.profs[t.prof]
+    return c.tools and c.tools[item] and p and (p.skill or 0) >= t.skill or false
+  end end
   for _, p in pairs(c.profs or {}) do if p.recipes and p.recipes[spell] then return true end end
 end
 local function remaining(spell)
@@ -44,10 +65,39 @@ local function remaining(spell)
   if i and not secret(i.startTime) and not secret(i.duration) and (i.duration or 0) > 60 then return i.startTime + i.duration - GetTime() end
   return 0
 end
+local function toolLeft(item)
+  local get = C_Item and C_Item.GetItemCooldown or C_Container and C_Container.GetItemCooldown
+  if not get then return end
+  local start, length = get(item)
+  if type(start) == "table" then start, length = start.startTime, start.duration end
+  if not start or secret(start) or secret(length) then return end
+  return start > 0 and (length or 0) > 60 and start + length - GetTime() or 0
+end
+-- Who has a Salt Shaker, in the bags or the bank, and when it is ready again. Using one starts its cooldown, which is how a use is counted.
+local function scanTools()
+  local c = ns.char
+  c.tools = c.tools or {}
+  for item, t in pairs(TOOLS) do
+    local n = C_Item.GetItemCount and C_Item.GetItemCount(item, true) or 0
+    if secret(n) then return end
+    c.tools[item] = n > 0 and true or nil
+    if n > 0 then
+      local left, was = toolLeft(item), c.cd[t.spell]
+      if left and left > 0 then
+        c.cd[t.spell] = time() + math.floor(left)
+        if was and was <= time() and left > t.c * 3600 - 600 then
+          ns.db.crafted[t.spell] = (ns.db.crafted[t.spell] or 0) + 1
+          local p = ns.Progress(); if p then p.made[t.makes] = (p.made[t.makes] or 0) + 1 end
+        end
+      elseif not was then c.cd[t.spell] = 0 end
+    else c.cd[t.spell] = nil end
+  end
+end
 function ns.ScanCooldowns()
   if not ns.char then return end
+  scanTools()
   for spell, r in pairs(ns.data.recipes) do
-    if r.c and ns.Knows(ns.char, spell) then
+    if r.c and not r.t and ns.Knows(ns.char, spell) then
       local left = remaining(spell)
       -- Keep a saved time that has not passed: right after login the game can still answer zero.
       if left > 0 then ns.char.cd[spell] = time() + math.floor(left)
@@ -169,9 +219,10 @@ function ns.Profit(since)
   for _, b in ipairs(ns.db.buys) do local id = idOf(b); if id then local a = paid[id] or { 0, 0 }; paid[id] = a; a[1], a[2] = a[1] + b.n, a[2] + b.gold end end
   local made = {}
   for spell, r in pairs(ns.data.recipes) do if ns.db.crafted[spell] then made[r.p] = r end end
-  local function cost(id)
-    if made[id] then local t = 0; for i = 1, #made[id].r, 2 do local m = made[id].r[i]; local a = paid[m]
-      local p = a and a[2] / a[1] or ns.Price(m); if not p then return end; t = t + p * made[id].r[i + 1] end; return t / made[id].q end
+  local function cost(id, depth)
+    depth = depth or 0
+    if made[id] and depth < 6 then local t = 0; for i = 1, #made[id].r, 2 do local m = made[id].r[i]; local a = paid[m]
+      local p = a and a[2] / a[1] or made[m] and cost(m, depth + 1) or ns.Price(m); if not p then return end; t = t + p * made[id].r[i + 1] end; return t / made[id].q end
     local a = paid[id]; if a then return a[2] / a[1] end
   end
   local rows, by, sum = {}, {}, { sales = 0, cut = 0, cost = 0, spent = 0, known = 0 }
@@ -190,11 +241,12 @@ end
 
 -- events ------------------------------------------------------------------
 local function later(fn, wait) local on; return function() if on then return end; on = true; C_Timer.After(wait, function() on = nil; fn() end) end end
+local tools = later(function() ns.ScanCooldowns() end, 1)
 local recipes, bags, mail = later(function() ns.ScanRecipes() end, 1), later(scanBags, 0.5), later(readMail, 0.3)
 local f = CreateFrame("Frame")
 local H = {
   TRADE_SKILL_SHOW = recipes, TRADE_SKILL_LIST_UPDATE = recipes, NEW_RECIPE_LEARNED = recipes,
-  BAG_UPDATE_DELAYED = bags,
+  BAG_UPDATE_DELAYED = function() bags(); tools() end, BAG_UPDATE_COOLDOWN = function() tools() end,
   BANKFRAME_OPENED = function() bankOpen = true; bags() end,
   BANKFRAME_CLOSED = function() bankOpen = nil end,
   MAIL_SHOW = mail, MAIL_INBOX_UPDATE = mail,
@@ -207,7 +259,7 @@ local H = {
   UNIT_SPELLCAST_SUCCEEDED = function(_, _, spell)
     if secret(spell) then return end
     local r = ns.data.recipes[spell]
-    if not r or not ns.Knows(ns.char, spell) then return end
+    if not r or r.t or not ns.Knows(ns.char, spell) then return end
     ns.db.crafted[spell] = (ns.db.crafted[spell] or 0) + 1
     local p = ns.Progress(); if p then p.made[r.p] = (p.made[r.p] or 0) + r.q end
     if r.c then C_Timer.After(1.5, ns.ScanCooldowns) end
