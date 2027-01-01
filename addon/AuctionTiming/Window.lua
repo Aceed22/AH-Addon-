@@ -117,26 +117,31 @@ end }
 -- recipes to learn -----------------------------------------------------------
 PAGES.learn = { "Recipes to learn", "Interface\\Icons\\INV_Scroll_03", function()
   if noData() then return end
-  local rows = {}
+  local rows, favor, drops = {}, {}, {}
   for _, o in ipairs(ns.data.learn or {}) do
     local who, waiting = {}, #o.l == 0
     -- leave out anyone who has learned it since the app made the list
     for _, c in pairs(ns.db.chars) do for _, name in ipairs(o.l) do if c.name == name and c.faction == ns.char.faction and not ns.Knows(c, o.s) then who[#who + 1], waiting = classColour(c), true end end end
     if waiting then
       table.sort(who)
+      local group, free = o.h == "favor" and favor or o.h == "find" and drops or rows, o.h == "favor" or o.h == "find"
       local cost = o.h == "ah" and ns.Price(o.i) or o.c
       local from = o.h == "vendor" and (o.w and "from " .. o.w or "from a vendor") or o.h == "trainer" and "from a trainer" or "at the auction house"
       local find = o.h == "ah" and searchable()
-      rows[#rows + 1] = { item = o.i, icon = not o.i and ns.data.recipes[o.s] and ns.Icon(ns.data.recipes[o.s].p) or nil, title = o.n, sub = "Costs " .. ns.Money(cost) .. " " .. from .. (o.q and ". Needs " .. o.q or ""),
-        a = ns.Money(o.m) .. " gain", aColour = C.good, b = "in a month",
-        more = (#who > 0 and table.concat(who, ", ") .. " can learn it. " or "") .. "Makes " .. ns.Money(o.u) .. " a craft, so " .. num(o.k) .. (o.k == 1 and " craft pays" or " crafts pay") .. " for it.",
+      group[#group + 1] = { item = o.i, icon = not o.i and ns.data.recipes[o.s] and ns.Icon(ns.data.recipes[o.s].p) or nil, title = o.n, sub = (o.h == "favor" and "Costs " .. o.f .. " Merchant’s Favor from " .. o.w or o.h == "find" and o.d .. (o.b and ". Binds when picked up" or "") or "Costs " .. ns.Money(cost) .. " " .. from) .. (o.q and ". Needs " .. o.q or ""),
+        a = ns.Money(o.m) .. (free and " profit" or " gain"), aColour = C.good, b = "in a month",
+        more = (#who > 0 and table.concat(who, ", ") .. " can learn it. " or "") .. "Makes " .. ns.Money(o.u) .. " a craft" .. (free and "." or ", so " .. num(o.k) .. (o.k == 1 and " craft pays" or " crafts pay") .. " for it."),
         hint = find and "Click to search in Auctionator" or nil,
         onClick = find and function() search({ { id = o.i, name = o.n, want = 1 } }) end or nil }
     end
   end
-  if #rows == 0 then list:Note("Nothing worth learning right now. Open each profession window once so the addon can save your recipes, then press Sync.", C.ink) return end
-  list:Head("Worth learning", "Gain is after paying for the recipe")
+  if #rows + #favor + #drops == 0 then list:Note("Nothing worth learning right now. Open each profession window once so the addon can save your recipes, then press Sync.", C.ink) return end
+  if #rows > 0 then list:Head("Buy with gold", "Gain is after paying for the recipe") end
   for _, r in ipairs(rows) do list:Row(r) end
+  if #favor > 0 then list:Head("Buy with Merchant’s Favor", "Earned with Waylaid Crates") end
+  for _, r in ipairs(favor) do list:Row(r) end
+  if #drops > 0 then list:Head("Only from drops and quests", "Chances are from Classic") end
+  for _, r in ipairs(drops) do list:Row(r) end
 end }
 
 -- cooldowns ------------------------------------------------------------------

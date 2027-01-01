@@ -2,7 +2,7 @@
 
 Windows app and World of Warcraft: Forever addon that say when to buy, craft and sell.
 
-- `src/` the page shown in the app. `npm run page` builds it. `src/news.js` is the patch-note list. `src/costs.js` holds what recipes cost from vendors and trainers; `tools/costs.js` rebuilds it after a patch.
+- `src/` the page shown in the app. `npm run page` builds it. `src/news.js` is the patch-note list. `src/costs.js` holds what recipes cost from vendors, trainers and for Merchant’s Favor, and where the rest drop; `tools/costs.js` rebuilds it after a patch.
 - `addon/AuctionTiming/` the in-game addon. Raise `## Version` in the .toc when it changes.
 - `main.js`, `wow.js`, `lua.js`, `preload.js` the desktop app.
 - `npm run dist` builds the installer on Windows. `npm run update-file` makes the small update file.
