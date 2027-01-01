@@ -96,4 +96,22 @@ ns.data = { items = {}, recipes = {}, best = {}, watch = {} }; for _, k in ipair
 -- write a saved file the way the game does, for the app's reader
 local function ser(v, t) if type(v) ~= "table" then return type(v) == "string" and ("%q"):format(v) or tostring(v) end; local o = {}; for i, x in ipairs(v) do o[#o + 1] = ser(x) .. ", -- [" .. i .. "]\n" end; for k, x in pairs(v) do if not (type(k) == "number" and k >= 1 and k <= #v and k % 1 == 0) then o[#o + 1] = "[" .. (type(k) == "string" and ("%q"):format(k) or k) .. "] = " .. ser(x) .. ",\n" end end; return "{\n" .. table.concat(o) .. "}" end
 local h = io.open(OUT .. "/saved.lua", "w"); h:write("\nAuctionTimingDB = " .. ser(AuctionTimingDB) .. "\n"); h:close()
+-- Merchant's Favor vendors: prices come from the open window
+C_CurrencyInfo = { GetCurrencyInfo = function(id) return id == 3402 and { name = "Merchant's Favor" } or nil end }
+LE_LOOT_FILTER_ALL = 1; local filter, stock = 1, {}
+GetMerchantFilter = function() return filter end UnitName = function(u) return u == "npc" and "Nina Surefire" or nil end
+GetMerchantNumItems = function() return #stock end GetMerchantItemID = function(i) return stock[i].id end
+GetMerchantItemCostInfo = function(i) return stock[i].m and 1 or 0 end GetMerchantItemCostItem = function(i) return 1, stock[i].m, nil, stock[i].cur or "Merchant's Favor" end
+C_MerchantFrame = { GetItemInfo = function(i) return { name = "x", price = stock[i].g or 0 } end }
+C_Item.GetItemInfoInstant = function(id) return id, "", "", "", 1, id == 50 and 15 or 9, 0 end
+local function visit(s, f) stock, filter = s, f or 1; chat = {}; fire("MERCHANT_SHOW"); fire("MERCHANT_UPDATE"); run() end
+local function L(i, name, f) return { s = 90000 + i, n = name, i = i, c = 0, h = "favor", f = f, w = "Nina Surefire", u = 1, k = 1, m = 50000, l = {} } end
+ns.data = { v = 1, items = {}, recipes = {}, best = {}, watch = {}, made = NOW, learn = { L(61, "Alpha", 180), L(62, "Beta", 90), L(63, "Gamma", 70) } }
+visit({ { id = 50, m = 6000 }, { id = 70, g = 500 }, { id = 71, m = 5, cur = "Honor" } }); eq(next(ns.db.favor), nil, "nothing for Favor"); eq(#chat, 0)
+visit({ { id = 61, m = 200, g = 50000 }, { id = 62, m = 90 }, { id = 50, m = 6000 }, { id = 64, m = 300 } })
+local F = AuctionTimingDB.favor["Nina Surefire"]; eq(F.r[61], 200, "price"); eq(F.g[61], 50000, "gold on top"); eq(F.r[50], nil, "a mount isn't a recipe"); eq(F.all, true, "whole list"); eq(F.f, "Alliance"); eq(#chat, 1, "says so once"); eq(chat[1]:find("3 recipes", 1, true) ~= nil, true)
+ns.Show("learn"); run(); local V = texts(); eq(V:find("Costs 200 Merchant’s Favor and 5", 1, true) ~= nil, true, "new price"); eq(V:find("Costs 180", 1, true), nil, "old price"); eq(V:find("Beta", 1, true) ~= nil, true); eq(V:find("Gamma", 1, true), nil, "no longer sold"); dump(OUT .. "/ui-favor.json")
+visit({ { id = 62, m = 95 } }, 2); F = AuctionTimingDB.favor["Nina Surefire"]; eq(F.r[62], 95, "filtered window updates"); eq(F.r[61], 200, "and keeps the rest"); eq(F.g[61], 50000)
+visit({ { id = 62, m = 95 } }); F = AuctionTimingDB.favor["Nina Surefire"]; eq(F.r[61], nil, "gone from the whole list"); visit({ { id = 62, m = 95 } }); eq(#chat, 0, "quiet when nothing changed")
+ns.db.settings.readFavor = false; visit({ { id = 62, m = 1 } }); eq(AuctionTimingDB.favor["Nina Surefire"].r[62], 95, "switched off"); ns.db.settings.readFavor = true
 print("addon ok, " .. n .. " checks")

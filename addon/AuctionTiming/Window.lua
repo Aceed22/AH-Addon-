@@ -183,13 +183,15 @@ PAGES.learn = { "Recipes to learn", "Interface\\Icons\\INV_Scroll_03", function(
     local who, waiting = {}, #o.l == 0
     -- leave out anyone who has learned it since the app made the list
     for _, c in pairs(ns.db.chars) do for _, name in ipairs(o.l) do if c.name == name and c.faction == ns.char.faction and not ns.Knows(c, o.s) then who[#who + 1], waiting = classColour(c), true end end end
+    local favorCost, copper, seller = o.f, o.g, o.w
+    if o.h == "favor" then local f, g, w = ns.FavorPrice(o); if f == false then waiting = false elseif f then favorCost, copper, seller = f, g, w end end
     if waiting then
       table.sort(who)
       local group, free = o.h == "favor" and favor or o.h == "find" and drops or rows, o.h == "favor" or o.h == "find"
       local cost = o.h == "ah" and ns.Price(o.i) or o.c
       local from = o.h == "vendor" and (o.w and "from " .. o.w or "from a vendor") or o.h == "trainer" and "from a trainer" or "at the auction house"
       local find = o.h == "ah" and searchable()
-      group[#group + 1] = { item = o.i, icon = not o.i and ns.data.recipes[o.s] and ns.Icon(ns.data.recipes[o.s].p) or nil, title = o.n, sub = (o.h == "favor" and "Costs " .. o.f .. " Merchant’s Favor from " .. o.w or o.h == "find" and o.d .. (o.b and ". Binds when picked up" or "") or "Costs " .. ns.Money(cost) .. " " .. from) .. (o.q and ". Needs " .. o.q or ""),
+      group[#group + 1] = { item = o.i, icon = not o.i and ns.data.recipes[o.s] and ns.Icon(ns.data.recipes[o.s].p) or nil, title = o.n, sub = (o.h == "favor" and "Costs " .. favorCost .. " Merchant’s Favor" .. (copper and " and " .. ns.Money(copper) or "") .. " from " .. seller or o.h == "find" and o.d .. (o.b and ". Binds when picked up" or "") or "Costs " .. ns.Money(cost) .. " " .. from) .. (o.q and ". Needs " .. o.q or ""),
         a = ns.Money(o.m) .. (free and " profit" or " gain"), aColour = C.good, b = "in a month",
         more = (#who > 0 and table.concat(who, ", ") .. " can learn it. " or "") .. "Makes " .. ns.Money(o.u) .. " a craft" .. (free and "." or ", so " .. num(o.k) .. (o.k == 1 and " craft pays" or " crafts pay") .. " for it."),
         hint = find and "Click to search in Auctionator" or nil,
@@ -268,6 +270,7 @@ local OPTIONS = {
   { "auctionCheck", "Check my auctions when I open the auction house", "Shows which are undercut or ran out, and what to do about each" },
   { "openAtAuction", "Open the shopping list at the auction house", "Only when something is due to buy" }, { "trackProfit", "Track profit from auction mail", "Counts sales and purchases when you open a mailbox" },
   { "scanBags", "Save what is in your bags and bank", "So plans skip materials you already own" },
+  { "Merchants" }, { "readFavor", "Save Merchant’s Favor prices", "Reads the recipes when you open a vendor that sells them for Favor" },
   { "Messages" },
   { "loginSummary", "Say what is due today when you log in" }, { "cooldownChat", "Say when a cooldown is ready" }, { "cooldownSound", "Play a sound when a cooldown is ready" },
   { "Window" }, { "minimap", "Show the minimap button" },
