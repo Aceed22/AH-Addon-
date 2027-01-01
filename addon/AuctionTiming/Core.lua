@@ -3,7 +3,7 @@ local ADDON, ns = ...
 ns.DEFAULTS = {
   tooltips = true, tipDays = true, tipPrices = true, tipCraft = true, tipOwned = true,
   scanBags = true, trackProfit = true, openAtAuction = true, cooldownChat = true, cooldownSound = false,
-  loginSummary = true, minimap = true,
+  loginSummary = true, auctionCheck = true, minimap = true,
 }
 ns.data = { items = {}, recipes = {}, best = {}, watch = {} }
 
@@ -73,7 +73,7 @@ function ns.Cost(id, depth)
   if not ns.byProduct then ns.IndexRecipes() end
   for _, spell in ipairs(ns.byProduct[id] or {}) do
     local r = ns.data.recipes[spell]
-    if not r.c and known(spell) then
+    if r and not r.c and known(spell) then
       local t = (r.g or 0) * r.q
       for i = 1, #r.r, 2 do local p = ns.Cost(r.r[i], depth + 1); t = p and t and t + p * r.r[i + 1] end
       if t and (not best or t / r.q < best * .95) then best, made = t / r.q, true end
@@ -159,7 +159,7 @@ f:SetScript("OnEvent", function(_, event, arg)
     local db = type(AuctionTimingDB) == "table" and AuctionTimingDB or {}
     AuctionTimingDB, ns.db = db, db
     db.v = 1
-    for _, k in ipairs({ "settings", "chars", "sales", "buys", "seen", "crafted", "scan", "craftInfo" }) do db[k] = db[k] or {} end
+    for _, k in ipairs({ "settings", "chars", "sales", "buys", "seen", "crafted", "scan", "craftInfo", "expired", "deposit", "vendor" }) do db[k] = db[k] or {} end
     for k, v in pairs(ns.DEFAULTS) do if db.settings[k] == nil then db.settings[k] = v end end
     if type(AuctionTimingData) == "table" and AuctionTimingData.v == 1 then ns.data = AuctionTimingData end
   elseif event == "PLAYER_LOGIN" then

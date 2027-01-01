@@ -70,9 +70,29 @@ e = box("195"); e:SetFocus(); ns.Show("plan"); run(); eq(e.focus, nil, "leaving 
 ns.data.plan.buy[3].n = 15; ns.Progress().done["b1"] = nil; ns.SetLeft(ns.data.plan.buy[1], 4); ns.Show("shop"); run(); click("Search for all of these"); eq(searched[1].quantity, 17, "same item on two days is added up")
 Auctionator.API.v1.MultiSearchAdvanced = nil; click("Search for all of these"); eq(searched[1], "Black Lotus", "older Auctionator")
 fire("AUCTION_HOUSE_CLOSED"); fire("PLAYER_LOGOUT"); eq(AuctionTimingDB.scan.Alliance.prices[13468][1], 72000, "scan saved")
+-- deposits, and auctions that ran out: read from the mail once, with what they cost
+C_AuctionHouse.PostCommodity({ id = 13511 }, 3, 2); eq(AuctionTimingDB.deposit[13511], 750, "deposit for one")
+inbox = { { subject = "Auction expired: Flask of Distilled Wisdom (2)", id = 13511, n = 2, left = 29 }, { subject = "Auction canceled: Dreamfoil", id = 13463, n = 5, left = 29 }, { subject = "Hello", left = 3 } }
+fire("MAIL_SHOW"); run(); fire("MAIL_INBOX_UPDATE"); run(); eq(#AuctionTimingDB.expired, 2, "returned auctions"); eq(AuctionTimingDB.expired[1].id == 13511 or AuctionTimingDB.expired[2].id == 13511, true)
+local _, after = ns.Profit(NOW - 7 * 86400); eq(after.lost, 1500, "lost deposit")
+-- the auction check: what is undercut, what ran out, and what to do
+local D = ns.data.items; D[13511].v = 90; D[13463].v = 600; D[12360].v = 150
+local function at(id, price, n, left) return { status = 0, itemKey = { itemID = id }, buyoutAmount = price, quantity = n, timeLeftSeconds = left or 40000 } end
+mine = { at(13463, 3300, 40), at(13463, 3300, 20), at(12360, 260000, 2), at(18506, 320000, 1), at(765, 90, 20), { status = 1, itemKey = { itemID = 5 }, buyoutAmount = 1, quantity = 1 } }
+market = { [13463] = { { unitPrice = 3200, quantity = 30 }, { unitPrice = 3300, quantity = 60, containsOwnerItem = true, numOwnerItems = 60 } }, [12360] = { { unitPrice = 255000, quantity = 90 }, { unitPrice = 260000, quantity = 2, containsOwnerItem = true, numOwnerItems = 2 } }, [18506] = { item = true, { buyoutAmount = 320000, quantity = 1, containsOwnerItem = true }, { buyoutAmount = 350000, quantity = 1 } }, [765] = { silent = true } }
+ns.char.bags[13511] = 2; D[13511].lo = nil; searches = {}; fire("AUCTION_HOUSE_SHOW"); run(); local M = ns.mine; eq(M.state, "done"); eq(#searches, 4, "one search an item"); eq(#M.rows, 5)
+local adv = {}; for _, r in ipairs(M.rows) do adv[r.id] = { ns.Advice(r) } end
+eq(M.rows[1].n, 60, "same price adds up"); eq(adv[13463][1], "wait", "30 cheaper of 600 a day"); eq(adv[12360][1], "relist"); eq(M.rows[2].low, 255000); eq(adv[18506][1], "ok", "cheapest"); eq(adv[765][2], "Not checked yet"); eq(adv[13511][1], "relist", "ran out")
+eq(chat[#chat]:find("2 of your auctions undercut, 1 ran out", 1, true) ~= nil, true, "message"); ns.Show("mine"); run(); dump(OUT .. "/ui-mine.json")
+fire("AUCTION_HOUSE_CLOSED"); ns.db.settings.auctionCheck = false; M.state = "none"; searches = {}; fire("AUCTION_HOUSE_SHOW"); run(); eq(#searches, 0, "switched off"); ns.Show("mine"); run(); click("Check my auctions now"); run(); eq(#searches, 4, "still works by hand"); ns.db.settings.auctionCheck = true
+-- what to do with what you own, by what is in the bags now
+ns.data.own = { { i = 13463, a = "craft", s = 3000, c = 3600, p = 13511, k = 10, q = 20, w = "Thursday", d = 200 }, { i = 765, a = "sell", s = 90, w = "any day", d = 5 }, { i = 12359, a = "vendor", s = 600, w = "any time", d = 5 } }; ns.char.bags[13463] = 50; ns.char.bags[765] = 20
+ns.Show("own"); run(); local o = texts(); eq(o:find("Make 2 × Flask of Distilled Wisdom, using 40", 1, true) ~= nil, true, "craft with what is there"); eq(o:find("Thorium Bar", 1, true), nil, "none owned"); dump(OUT .. "/ui-own.json")
+D[765].u = 1; vendor[765] = 12; ns.ReadVendorPrices(); run(); eq(AuctionTimingDB.vendor[765], 12, "vendor price")
+fire("AUCTION_HOUSE_CLOSED")
 -- turning bag scan off forgets what was saved; a new plan starts clean; no data at all still opens
 ns.data.plan.id = "p2"; eq(next(ns.Progress().bought), nil, "new plan")
-ns.data = { items = {}, recipes = {}, best = {}, watch = {} }; for _, k in ipairs({ "plan", "shop", "craft", "learn", "cd", "items", "profit" }) do ns.Show(k); run() end
+ns.data = { items = {}, recipes = {}, best = {}, watch = {} }; for _, k in ipairs({ "plan", "shop", "mine", "own", "craft", "learn", "cd", "items", "profit" }) do ns.Show(k); run() end
 -- write a saved file the way the game does, for the app's reader
 local function ser(v, t) if type(v) ~= "table" then return type(v) == "string" and ("%q"):format(v) or tostring(v) end; local o = {}; for i, x in ipairs(v) do o[#o + 1] = ser(x) .. ", -- [" .. i .. "]\n" end; for k, x in pairs(v) do if not (type(k) == "number" and k >= 1 and k <= #v and k % 1 == 0) then o[#o + 1] = "[" .. (type(k) == "string" and ("%q"):format(k) or k) .. "] = " .. ser(x) .. ",\n" end end; return "{\n" .. table.concat(o) .. "}" end
 local h = io.open(OUT .. "/saved.lua", "w"); h:write("\nAuctionTimingDB = " .. ser(AuctionTimingDB) .. "\n"); h:close()
