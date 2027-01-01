@@ -161,13 +161,13 @@ function toNeutral(P,N){
   Q.wins=Q.past.filter(v=>v>0).length;return Q}
 
 // Best recipe per item for one profession. Skips items that hardly sell and prices far above what buyers pay.
-function craftRank(prof,all,ok=knows){
+function craftRank(prof,all,ok=knows,noTab=false){
   const out=[],seen=new Set();chains();
   for(const rec of RC.recipes){const id=rec.product,x=M.it.get(id);if(rec.profession!==prof||!x||seen.has(id))continue;const N=all?.get(id);if(all&&!(N?.now.qty>=NMIN))continue;
     if(x.sold<1)continue;
     seen.add(id);const rs=M.by.get(id);let best=null;
-    rs.forEach((q,i)=>{if(q.profession!==prof||!ok(q))return;const own=crafts[id],c={n:1,r:i,make:own?.r===i?own.make:[],buy:own?.buy,own:own?.own||{}};
-      let quick=0;for(const [m,k] of q.reagents){quick+=(c.own[m]??unitOf(m))*k}
+    rs.forEach((q,i)=>{if(q.profession!==prof||!ok(q)||(noTab&&needsTable(q)))return;const own=crafts[id],c={n:1,r:i,make:own?.r===i?own.make:[],buy:own?.buy,own:own?.own||{},noTab};
+      let quick=0;for(const [m,k] of q.reagents){quick+=(c.own[m]??unitOf(m,noTab))*k}
       if(quick/q.qty>(all?N.now.mkt*.85:x.mkt)*1.35)return; // no timing closes this gap
       let P=plan(id,c);if(all&&P.cost!=null){P=toNeutral(P,N);if(P.seen<10||P.past.length<3||P.wins<P.past.length/2)return}if(P.cost==null||(x.avg&&P.sale>x.avg*1.5))return;
       // Few sales make a shaky price, so go no higher than what buyers usually pay.
@@ -489,10 +489,10 @@ function viewBest(){
 // ---------- plan generator ----------
 // Each candidate: x, cost and back (per unit, back is after the cut), cap (units the market can take), conf (0..1), step, bd, sd.
 function holdCands(){return (M.rank??=ranking()).map(o=>({...o,vol:volume(o.x,o.F.t.sell)})).map(({x,F,wins,vol})=>({x,F,vol,cost:F.cost,sale:F.sale,cut:F.cut,base:M.cut,cap:Math.min(x.qty*.3,vol.n),conf:wins/F.past.length,wins,of:F.past.length,bd:nextDay(F.t.buy),sd:nextDay(F.t.sell,nextDay(F.t.buy)+DAY),hs:1}))}
-const ranked=neu=>{chains();const k=neu?'bestN':'best',B=M[k]??={};return myProfs().flatMap(p=>B[p]??=craftRank(p,neu?M.nall:null))};
+const ranked=(neu,noTab)=>{chains();const k=neu?'bestN':'best',B=M[k]??={};return myProfs().flatMap(p=>B[p+(noTab?'*':'')]??=craftRank(p,neu?M.nall:null,knows,noTab))};
 function craftCands(neu){
   const trans=P=>/^Transmute: /.test(P.r.name);
-  let a=ranked(neu).filter(P=>(!neu||(P.wins/P.past.length>=.6&&P.net>=P.home))&&!hiddenCraft(P)&&P.profit>0&&P.rate>=.05&&P.cost>0);
+  let a=ranked(neu,!!gp.notab).filter(P=>(!neu||(P.wins/P.past.length>=.6&&P.net>=P.home))&&!hiddenCraft(P)&&P.profit>0&&P.rate>=.05&&P.cost>0);
   // Transmutes may share one timer, so a plan uses only the best one.
   // Near-equal value goes to the longer cooldown: fewer logins, and a missed day costs less.
   const wk=P=>P.profit*P.r.qty*(P.cool>=40?1.25/P.cool:P.cool>=20?1/P.cool:1/24),tops=a.filter(P=>trans(P)&&P.cool).sort((p,q)=>wk(q)-wk(p));
@@ -551,7 +551,7 @@ const PT={hold:['Buy and hold','Buy on the cheap day, resell on the dear day.'],
 function viewPlan(){
   const el=$('p-plan'),m=M,profs=[...new Set(RC.recipes.filter(q=>q.product).map(q=>q.profession))].filter(p=>!['fishing','herbalism','skinning'].includes(p)).sort();
   el.innerHTML=`<h2>Generate a plan</h2><p>Type the gold you want to spend. The tool splits it over the number of commonly traded items you choose and gives you a shopping list, with when to buy and when to sell.</p>
-  <form id="pf" onsubmit="return false"><label>Gold to spend <input id="pg" type="number" min="1" max="9999999" placeholder="500" value="${esc(gp.gold)}"></label><label>Number of items <input id="pk" type="number" min="1" max="${KMAX}" step="1" placeholder="auto" value="${gp.auto?'':clampK(gp.k)}"></label><label class="chk"><input type="checkbox" id="pa" ${gp.auto?'checked':''}> Let the app decide</label><label>List auctions for <select id="ph2">${[2,8,24].map(h=>`<option value="${h}" ${h===listHours()?'selected':''}>${h} hours</option>`).join('')}</select></label><button class="btn" id="pb">Generate plan</button></form>${listHours()<24?'<p class="cap">Shorter auctions risk a smaller deposit, but get less time to sell. Plans can’t see how much less, so the profit may be a little high.</p>':''}<div id="pc"></div><div id="po"></div>`;
+  <form id="pf" onsubmit="return false"><label>Gold to spend <input id="pg" type="number" min="1" max="9999999" placeholder="500" value="${esc(gp.gold)}"></label><label>Number of items <input id="pk" type="number" min="1" max="${KMAX}" step="1" placeholder="auto" value="${gp.auto?'':clampK(gp.k)}"></label><label class="chk"><input type="checkbox" id="pa" ${gp.auto?'checked':''}> Let the app decide</label><label>List auctions for <select id="ph2">${[2,8,24].map(h=>`<option value="${h}" ${h===listHours()?'selected':''}>${h} hours</option>`).join('')}</select></label><label class="chk"><input type="checkbox" id="pn" ${gp.notab?'checked':''}> Leave out crafts that need a crafting table</label><button class="btn" id="pb">Generate plan</button></form>${listHours()<24?'<p class="cap">Shorter auctions risk a smaller deposit, but get less time to sell. Plans can’t see how much less, so the profit may be a little high.</p>':''}<div id="pc"></div><div id="po"></div>`;
   const NE=k=>k==='neutral'||k==='ncraft',CR=k=>k==='craft'||k==='ncraft';
   let P={};const show=()=>{save('plan',gp);if(M!==m||!$('pc'))return;
     $('pc').innerHTML=`<div class="cards" role="radiogroup" aria-label="Plan type">${Object.entries(PT).map(([k,[t,d]])=>{const q=P[k];return `<button role="radio" aria-checked="${gp.type===k}" data-pt="${k}"><b>${t}</b><strong>${q===undefined?'…':q&&q.out.length?gold(q.profit):'–'}</strong><small>${q===undefined?'Working it out':q===null?'Couldn’t load neutral prices':!q.out.length?(NE(k)&&!m.nhouse?'Pick Alliance or Horde at the top':'Nothing worth buying now'):`profit from ${items(q.out.length)}, ${pct(q.profit/q.cost)} on ${gold(q.cost)}${NE(k)?', if it all sells':''}`}</small><small>${d}</small></button>`}).join('')}</div>`;
@@ -561,7 +561,7 @@ function viewPlan(){
   const detail=q=>{const o=$('po'),ty=gp.type,cr=CR(ty),ne=NE(ty);if(q===undefined){o.innerHTML='<p>Working it out…</p>';return}
     const pro=cr&&scoped()?crewPick():cr?`<fieldset class="pf"><legend>Your professions</legend>${profs.map(p=>`<label class="chk"><input type="checkbox" data-pp="${p}" ${ck.p.includes(p)?'checked':''}> ${esc(RC.professions[p])}</label>`).join('')}</fieldset>`:'';
     const bind=()=>o.querySelectorAll('[data-pp]').forEach(i=>i.onchange=()=>{ck.p=[...o.querySelectorAll('[data-pp]:checked')].map(j=>j.dataset.pp);save('bestcraft',ck);P.craft=spread(craftCands(),+gp.gold*1e4);if(m.nall)P.ncraft=spread(craftCands(true),+gp.gold*1e4);show()});
-    if(!q||!q.out.length){o.innerHTML=pro+`<p>${q===null?'Neutral prices didn’t load. Choose Generate plan to try again.':ne&&!m.nhouse?'You’re viewing the neutral auction house. Choose Alliance or Horde at the top to plan from there.':cr?`No craft in these professions makes 5% or more ${ne?'at neutral ':''}with this much gold.`:'No commonly traded item passes the checks with this much gold, so keeping it is the better choice.'}</p>`;bind();return}
+    if(!q||!q.out.length){o.innerHTML=pro+`<p>${q===null?'Neutral prices didn’t load. Choose Generate plan to try again.':ne&&!m.nhouse?'You’re viewing the neutral auction house. Choose Alliance or Horde at the top to plan from there.':cr?`No craft in these professions makes 5% or more ${ne?'at neutral ':''}with this much gold.${gp.notab?' Crafts that need a crafting table are left out.':''}`:'No commonly traded item passes the checks with this much gold, so keeping it is the better choice.'}</p>`;bind();return}
     const by=k=>[...q.out].sort((a,b)=>a[k]-b[k]),lines=[];
     let buy='';
     const have=q.have||0;
@@ -589,7 +589,7 @@ function viewPlan(){
     P={};show();setTimeout(()=>{if(M!==m||!$('pc'))return;const G=()=>+gp.gold*1e4===g;
       P.hold=spread(holdCands(),g);P.craft=spread(craftCands(),g);if(!m.nhouse)P.neutral=P.ncraft={out:[]};show();
       if(m.nhouse)neutralAll().then(a=>{if(M===m&&G()&&$('pc')){P.neutral=spread(neutralCands(a),g);P.ncraft=spread(craftCands(true),g);show()}}).catch(()=>{if(M===m&&G()){P.neutral=P.ncraft=null;show()}})},30)};
-  $('pb').onclick=()=>{const v=+$('pg').value;gp.gold=v>0?String(v):'';gp.auto=$('pa').checked=$('pa').checked||!$('pk').value;if(gp.auto)$('pk').value='';else gp.k=$('pk').value=clampK($('pk').value);if(!gp.gold)$('pg').focus();run()};$('pk').oninput=()=>{$('pa').checked=!$('pk').value};$('pk').onchange=()=>$('pb').click();$('pa').onchange=()=>{$('pk').value=$('pa').checked?'':clampK(gp.k);$('pb').click()};$('ph2').onchange=e=>{cc.hrs=+e.target.value;save('chars',cc);resetPlans();push();viewPlan()};
+  $('pb').onclick=()=>{const v=+$('pg').value;gp.gold=v>0?String(v):'';gp.auto=$('pa').checked=$('pa').checked||!$('pk').value;if(gp.auto)$('pk').value='';else gp.k=$('pk').value=clampK($('pk').value);if(!gp.gold)$('pg').focus();run()};$('pk').oninput=()=>{$('pa').checked=!$('pk').value};$('pk').onchange=()=>$('pb').click();$('pa').onchange=()=>{$('pk').value=$('pa').checked?'':clampK(gp.k);$('pb').click()};$('pn').onchange=()=>{gp.notab=$('pn').checked;$('pb').click()};$('ph2').onchange=e=>{cc.hrs=+e.target.value;save('chars',cc);resetPlans();push();viewPlan()};
   run()}
 
 // ---------- alerts ----------

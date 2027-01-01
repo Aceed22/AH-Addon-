@@ -28,6 +28,12 @@ local function stepLine(r)
   if r.st then s[#s + 1] = "needs " .. an(r.st) end
   return table.concat(s, " · ")
 end
+-- Makes a row open its recipe. craft: also make what the plan still needs of it.
+local function craftable(o, row, craft)
+  o.onClick = function() ns.OpenCraft(row, craft) end
+  o.hint = o.hint or ns.CraftHint(row, craft)
+  return o
+end
 local PAGES = {}
 -- plan -----------------------------------------------------------------------
 PAGES.plan = { "My plan", "Interface\\Icons\\INV_Misc_Note_01", function()
@@ -45,11 +51,11 @@ PAGES.plan = { "My plan", "Interface\\Icons\\INV_Misc_Note_01", function()
   end
   if #plan.buy == 0 then list:Note("You already own all the materials.") end
   if plan.craft and #plan.craft > 0 then
-    list:Head("2. Craft", "In this order")
+    list:Head("2. Craft", "In this order. Click one to make it")
     local camp = false
     for _, r in ipairs(plan.craft) do
       local made = p.made[r.id] or 0
-      list:Row({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = stepLine(r), more = r.tn and "Place " .. (r.tn == 1 and an(r.st) or num(r.tn) .. " × " .. r.st) .. " first" or nil, a = made > 0 and num(math.min(made, r.n)) .. " made" or "", frac = made / r.n, done = p.done["c" .. r.id] or made >= r.n, onCheck = toggleDone("c" .. r.id) })
+      list:Row(craftable({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = stepLine(r), more = r.tn and "Place " .. (r.tn == 1 and an(r.st) or num(r.tn) .. " × " .. r.st) .. " first" or nil, a = made > 0 and num(math.min(made, r.n)) .. " made" or "", frac = made / r.n, done = p.done["c" .. r.id] or made >= r.n, onCheck = toggleDone("c" .. r.id) }, r, true))
       camp = camp or r.tn
     end
     if camp then list:Note("A crafting table stands for 15 minutes and everyone in your camp can use it. Put it next to a lit campfire, outside cities. Each character can place one camp item an hour.") end
@@ -115,10 +121,10 @@ PAGES.craft = { "Best crafts", "Interface\\Icons\\Trade_Alchemy", function()
       local mine, now = ns.Knows(ns.char, b.s), ns.CraftProfit(r)
       if (not onlyMe or mine) then
         local s = {}; for i, c in ipairs(who) do s[i] = classColour(c) end
-        rows[#rows + 1] = { item = r.p, title = ns.Name(r.p), sub = (#s > 0 and table.concat(s, ", ") .. " · " or "") .. "buy materials " .. b.b .. ", sell " .. b.t, a = ns.Money(b.p * b.n) .. " profit", b = ns.Money(b.p) .. " each, if you make " .. num(b.n), aColour = C.good,
+        rows[#rows + 1] = craftable({ item = r.p, title = ns.Name(r.p), sub = (#s > 0 and table.concat(s, ", ") .. " · " or "") .. "buy materials " .. b.b .. ", sell " .. b.t, a = ns.Money(b.p * b.n) .. " profit", b = ns.Money(b.p) .. " each, if you make " .. num(b.n), aColour = C.good,
           -- what it takes to make comes before today's profit, as both don't fit on one line
           more = (b.m or r.tb) and (b.m and "Make " .. names(b.m) .. " first. " or "") .. (r.tb and "Needs " .. an(r.st) or "") .. sold(b.v)
-            or now and ("If you buy and sell today instead: %s %s each"):format(ns.Money(math.abs(now)), now < 0 and "loss" or "profit") .. sold(b.v) or nil }
+            or now and ("If you buy and sell today instead: %s %s each"):format(ns.Money(math.abs(now)), now < 0 and "loss" or "profit") .. sold(b.v) or nil }, { id = r.p, s = b.s })
       end
     end
   end
@@ -162,7 +168,7 @@ PAGES.own = { "Sell or craft", "Interface\\Icons\\INV_Misc_Bag_08", function()
     if n > 0 then
       if o.a == "craft" and n >= o.q then
         local k = math.min(o.k, math.floor(n / o.q + 1e-6)); local used = math.min(n, math.ceil(k * o.q - 1e-6))
-        if k >= 1 then craft[#craft + 1] = { (o.c - o.s) * used, { item = o.i, title = num(n) .. " × " .. ns.Name(o.i), sub = "Make " .. num(k) .. " × " .. ns.Name(o.p) .. ", using " .. num(used), more = "Worth " .. ns.Money(o.c) .. " each crafted, " .. ns.Money(o.s) .. " sold as it is", a = ns.Money((o.c - o.s) * used) .. " extra", aColour = C.good } } end
+        if k >= 1 then craft[#craft + 1] = { (o.c - o.s) * used, { item = o.i, title = num(n) .. " × " .. ns.Name(o.i), sub = "Make " .. num(k) .. " × " .. ns.Name(o.p) .. ", using " .. num(used), more = "Worth " .. ns.Money(o.c) .. " each crafted, " .. ns.Money(o.s) .. " sold as it is", a = ns.Money((o.c - o.s) * used) .. " extra", aColour = C.good }, { id = o.p } } end
       else
         sell[#sell + 1] = { o.s * n, { item = o.i, title = num(n) .. " × " .. ns.Name(o.i), sub = (o.a == "vendor" and "Sell to any vendor" or "Auction house, " .. o.w) .. (o.a == "sell" and n > o.d and " · about " .. num(o.d) .. " a day" or ""), a = ns.Money(o.s * n), b = ns.Money(o.s) .. " each" } }
       end
@@ -171,7 +177,7 @@ PAGES.own = { "Sell or craft", "Interface\\Icons\\INV_Misc_Bag_08", function()
   local function by(a, b) return a[1] > b[1] end
   table.sort(craft, by); table.sort(sell, by)
   if #craft + #sell == 0 then list:Note("Nothing to show. Visit your bank, press Sync, and give the app a moment to look through your items.", C.ink) return end
-  if #craft > 0 then list:Head("Worth more crafted", "Against selling it as it is"); for _, r in ipairs(craft) do list:Row(r[2]) end end
+  if #craft > 0 then list:Head("Worth more crafted", "Against selling it as it is"); for _, r in ipairs(craft) do list:Row(craftable(r[2], r[3])) end end
   if #sell > 0 then list:Head("Worth more sold as it is", "After the cut and deposits"); for i = 1, math.min(60, #sell) do list:Row(sell[i][2]) end end
 end }
 
@@ -301,6 +307,7 @@ PAGES.settings = { "Settings", "Interface\\Icons\\INV_Misc_Gear_01" }
 -- window ---------------------------------------------------------------------
 local ORDER = { "plan", "shop", "mine", "own", "craft", "learn", "cd", "items", "profit", "settings" }
 function ns.Refresh()
+  ns.CraftBar()
   if not win or not win:IsShown() then return end
   for k, b in pairs(tabs) do b.back:SetAlpha(k == page and 1 or 0); b.text:SetTextColor(unpack(k == page and C.sand or C.ink)) end
   extra.box:SetShown(page == "items"); extra.settings:SetShown(page == "settings"); list:SetShown(page ~= "settings")
@@ -309,6 +316,7 @@ function ns.Refresh()
   if page ~= "settings" then list:Start(); PAGES[page][3](); list:Stop() end
 end
 function ns.Show(p) ns.Build(); page = p or page or "plan"; win:Show(); list:Top(); ns.Refresh() end
+function ns.HideWindow() if win then win:Hide() end end
 function ns.Toggle() ns.Build(); if win:IsShown() then win:Hide() else ns.Show() end end
 
 function ns.Build()

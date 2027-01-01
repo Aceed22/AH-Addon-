@@ -26,6 +26,10 @@ function save(R){const now=Math.floor(Date.now()/1000),sp=n=>R.find(r=>r.name===
     const bp=plan(B.product,{n:1,r:0,make:[],own:{}}),f=finish({out:[{x:bp.x,P:bp,n:1,step:1,cost:bp.cost,sale:bp.sale,cut:.05,bd:today0(),any:false,sd:today0()+6*DAY}]});
     o.steps=f.steps.filter(e=>!e.table).map(e=>e.id+'x'+e.n);o.tables=f.tables.map(t=>t.s).sort();o.salts=f.buys.flatMap(w=>w.items).filter(e=>e.id===15409).length;o.sum=Math.abs(f.cost-f.have-f.buys.reduce((t,w)=>t+w.items.reduce((s,e)=>s+e.n*e.each,0),0))<5;resetPlans();return o});
   assert.deepEqual(ch,{salt:['Hidey'],uses:2,hide:true,saltBought:true,boots:[15407],buy:0,near:'Sewing Machine',secs:30,k:[1,2],steps:['15409x1','15407x2',ch.steps[2]],tables:['Sewing Machine','Tanning Rack'],salts:0,sum:true},'shaker, chain and tables');assert(/x1$/.test(ch.steps[2]),'boots come last');
+  // Leaving out crafting tables: no such craft in the plan, and materials that need one are bought.
+  const nt=await p.evaluate(()=>{const B=RC.recipes.find(r=>r.name==='Mongoose Boots'),c=n=>({n:1,r:0,make:[15407],own:{},noTab:n}),set=(id,v)=>{M.it.get(id).mkt=v};set(15409,1e5);set(15407,9e4);resetPlans();const was=gp.notab,o={with:plan(B.product,c(false)).subs.length,without:plan(B.product,c(true)).subs.length};
+    gp.notab=true;const a=craftCands();o.tab=a.filter(x=>needsTable(x.P.r)||x.P.subs.some(s=>needsTable(s.r))).length;o.some=a.length>0;gp.notab=false;o.back=craftCands().some(x=>needsTable(x.P.r));gp.notab=was;resetPlans();return o});
+  assert.deepEqual(nt,{with:1,without:0,tab:0,some:true,back:true},'crafting tables can be left out');
   // Deposits, your own sales and what to do with what you own.
   const ow=await p.evaluate(()=>{const x=M.it.get(RC.recipes.find(r=>r.name==='Flask of Distilled Wisdom').product),now=Date.now()/1000,keep=dk.saves,F=()=>{M.best=undefined;resetPlans()};F();const o={};
     o.dep=[2,8,24].map(h=>{cc.hrs=h;return depositOf(x)/vendorOf(x)});cc.hrs=24;o.neu=depositOf(x,true)/depositOf(x);const q=autoPlan(holdCands(),5e6);o.sum=Math.abs(q.gross-q.cut-q.dep-q.cost-q.profit)<1&&q.dep>0;

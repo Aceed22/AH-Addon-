@@ -30,18 +30,21 @@ const anyCrew=()=>CH.length>0&&crew().length>0,canMake=r=>anyCrew()?who(r).lengt
 
 // The cheapest way to get each material: buy it, or make it with a recipe your characters know that has no cooldown.
 // 5% cheaper is the least that is worth the extra step. Runs a few times so a craft can build on another craft.
-function chains(){
-  const key=anyCrew()?'':ck.p.join();if(M.chain&&M.chainKey===key)return M.chain;
-  M.chainKey=key;M.best=M.bestN=M.learn=M.tables=undefined;const c=M.chain=new Map();
+// noTab: the same without any craft that needs a placed crafting table.
+function chains(noTab){
+  const key=anyCrew()?'':ck.p.join();if(M.chain&&M.chainKey===key)return noTab?M.chainNT:M.chain;
+  M.chainKey=key;M.best=M.bestN=M.learn=M.tables=undefined;M.chain=new Map();M.chainNT=new Map();buildChains(M.chainNT,true);buildChains(M.chain,false);return noTab?M.chainNT:M.chain}
+function buildChains(c,noTab){
+  const unitOf=m=>Math.min(M.it.get(m)?.mkt??Infinity,c.get(m)?.cost??Infinity);
   const used=M.used??=[...new Set(RC.recipes.flatMap(r=>r.product?r.reagents.map(q=>q[0]):[]))].filter(id=>M.by.has(id));
-  const todo=used.map(id=>[id,M.by.get(id).map((r,i)=>({r,i})).filter(o=>!COOL[o.r.name]&&canMake(o.r))]).filter(o=>o[1].length);
+  const todo=used.map(id=>[id,M.by.get(id).map((r,i)=>({r,i})).filter(o=>!COOL[o.r.name]&&canMake(o.r)&&!(noTab&&needsTable(o.r)))]).filter(o=>o[1].length);
   for(let k=0;k<5;k++)for(const [id,l] of todo){let b=null;
     for(const {r,i} of l){const s=stationOf(r);let t=TABLES[s]?(M.it.get(TABLES[s].id)?.mkt||0)/10:0;for(const [m,q] of r.reagents)t+=unitOf(m)*q;t/=r.qty;if(!b||t<b.cost)b={r,i,cost:t}}
-    if(isFinite(b.cost)&&b.cost<.95*(M.it.get(id)?.mkt??Infinity))c.set(id,b);else c.delete(id)}
-  return c}
-const unitOf=m=>Math.min(M.it.get(m)?.mkt??Infinity,M.chain?.get(m)?.cost??Infinity);
+    if(isFinite(b.cost)&&b.cost<.95*(M.it.get(id)?.mkt??Infinity))c.set(id,b);else c.delete(id)}}
+const needsTable=r=>!!TABLES[stationOf(r)];
+const unitOf=(m,noTab)=>Math.min(M.it.get(m)?.mkt??Infinity,(noTab?M.chainNT:M.chain)?.get(m)?.cost??Infinity);
 // Your own choice on an item's page comes first, then a price you typed, then whichever is cheaper.
-function makes(c,m){if(c.make.includes(m))return chains().get(m)||{r:M.by.get(m)[0],i:0};return c.own[m]==null&&!c.buy?.includes(m)?chains().get(m)||null:null}
+function makes(c,m){const l=chains(c.noTab);if(c.make.includes(m)){const o=l.get(m)||M.by.get(m).map((r,i)=>({r,i})).find(o=>!c.noTab||!needsTable(o.r));if(o)return o}return c.own[m]==null&&!c.buy?.includes(m)?l.get(m)||null:null}
 
 // One table: what it costs to buy, and to make if someone knows how.
 function tableOf(s){const k=M.tables??=new Map();if(k.has(s))return k.get(s);
@@ -75,7 +78,7 @@ function finish(q){
   const need=(m,n,c,seen)=>{
     const y=c.P.mats.find(o=>o.id===m),mk=seen.includes(m)?null:makes(c.P.c,m);
     if(y?.own!=null)return buy(m,n,y.own,c,{own:1,name:y.name});
-    if(mk){const u=mk.cost??unitOf(m);let h=have(m,n);mid+=h*u;c.spent+=h*u;n-=h;h=Math.min(n,spare.get(m)||0);if(h){spare.set(m,spare.get(m)-h);n-=h}
+    if(mk){const u=mk.cost??unitOf(m,c.P.c.noTab);let h=have(m,n);mid+=h*u;c.spent+=h*u;n-=h;h=Math.min(n,spare.get(m)||0);if(h){spare.set(m,spare.get(m)-h);n-=h}
       if(!(n>0))return;const k=Math.ceil(n/mk.r.qty-1e-6);spare.set(m,(spare.get(m)||0)+k*mk.r.qty-n);for(const [i,q] of mk.r.reagents)need(i,q*k,c,[...seen,m]);return step(m,mk.r,k,c)}
     const cr=COOLED().get(m)?.find(r=>!seen.includes(m)&&who(r).length&&r.reagents.reduce((t,[i,q])=>t+unitOf(i)*q,0)<.9*r.qty*(M.it.get(m)?.mkt||0));
     if(cr){if(!own.has(m))own.set(m,owned(m));const k=Math.min(Math.floor(Math.max(0,n-own.get(m))/cr.qty),left(cr,c.sany?c.bd+DAY/2:c.sd));

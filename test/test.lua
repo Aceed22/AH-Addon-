@@ -85,6 +85,21 @@ local adv = {}; for _, r in ipairs(M.rows) do adv[r.id] = { ns.Advice(r) } end
 eq(M.rows[1].n, 60, "same price adds up"); eq(adv[13463][1], "wait", "30 cheaper of 600 a day"); eq(adv[12360][1], "relist"); eq(M.rows[2].low, 255000); eq(adv[18506][1], "ok", "cheapest"); eq(adv[765][2], "Not checked yet"); eq(adv[13511][1], "relist", "ran out")
 eq(chat[#chat]:find("2 of your auctions undercut, 1 ran out", 1, true) ~= nil, true, "message"); ns.Show("mine"); run(); dump(OUT .. "/ui-mine.json")
 fire("AUCTION_HOUSE_CLOSED"); ns.db.settings.auctionCheck = false; M.state = "none"; searches = {}; fire("AUCTION_HOUSE_SHOW"); run(); eq(#searches, 0, "switched off"); ns.Show("mine"); run(); click("Check my auctions now"); run(); eq(#searches, 4, "still works by hand"); ns.db.settings.auctionCheck = true
+-- clicking a craft: one click with the window open, two without
+do
+  local plan, row = ns.data.plan, { id = 13511, s = 17635, n = 12 }; plan.craft = { row, { id = 12360, s = 17187, n = 1 }, { id = 15409, s = 19566, n = 1 }, { id = 18506, s = 999999, n = 1 } }
+  P.made, P.done = {}, {}; local was = open; open = nil; tools[13463], tools[13468] = 205, 30; local said = function(t) return chat[#chat]:find(t, 1, true) ~= nil end
+  ns.Show("plan"); run(); click("12 × Flask of Distilled Wisdom"); eq(opened[1], 171, "opens alchemy"); eq(#crafted, 0, "nothing made before the window is open"); eq(AuctionTimingWindow:IsShown(), false, "out of the way"); eq(AuctionTimingCraftBar:IsShown(), true)
+  open = { professionID = 164, parentProfessionID = 164 }; fire("TRADE_SKILL_SHOW"); eq(recipeShown, nil, "another profession"); open = was; fire("TRADE_SKILL_SHOW"); eq(recipeShown, 17635, "recipe shown"); run()
+  click("Craft"); eq(crafted[1][1], 17635); eq(crafted[1][2], 10, "as many as the bags hold"); eq(said("enough for 10 of the 12"), true)
+  for _ = 1, 12 do fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 17635) end; run(); local bar = AuctionTimingCraftBar; eq(bar.title.text, "1 × Arcanite Bar", "moves on to the next one"); c.cd[17187] = NOW + 3600; click("Craft"); eq(#crafted, 1); eq(said("is ready in 1h"), true, "cooldown")
+  c.cd[17187] = 0; tools[12359] = 5; click("Craft"); eq(#crafted, 1); eq(said("1 more Arcane Crystal"), true, "short of a material"); tools[12363] = 5; click("Craft"); eq(crafted[2][2], 1, "one use of a cooldown")
+  P.made = {}; unmet = true; ns.OpenCraft(row, true); eq(#crafted, 2); eq(said("Alchemy Laboratory"), true, "needs the table"); unmet = nil
+  ns.OpenCraft(plan.craft[3], true); eq(said("from your bags"), true, "a tool is used by hand"); ns.OpenCraft({ id = 12345 }, true); eq(said("doesn’t know how to make"), true)
+  ns.OpenCraft({ id = 13511, s = 17635 }); eq(#crafted, 2, "only looking"); ns.OpenCraft(row, true); eq(#crafted, 3, "one click with the window open"); ns.Show("mine"); run(); ns.craft = { row = row, craft = true, spell = 17635 }; ns.CraftBar(); AuctionTimingWindow:Hide(); local w = AuctionTimingWindow; AuctionTimingWindow = bar; dump(OUT .. "/ui-bar.json"); AuctionTimingWindow = w
+  fire("TRADE_SKILL_CLOSE"); eq(bar:IsShown(), false, "closes with the profession window")
+  open = nil; ns.OpenCraft(row, true); run(); eq(said("Open Alchemy yourself"), true, "window never came"); open = was; tools[13463], tools[13468] = nil, nil
+end
 -- what to do with what you own, by what is in the bags now
 ns.data.own = { { i = 13463, a = "craft", s = 3000, c = 3600, p = 13511, k = 10, q = 20, w = "Thursday", d = 200 }, { i = 765, a = "sell", s = 90, w = "any day", d = 5 }, { i = 12359, a = "vendor", s = 600, w = "any time", d = 5 } }; ns.char.bags[13463] = 50; ns.char.bags[765] = 20
 ns.Show("own"); run(); local o = texts(); eq(o:find("Make 2 × Flask of Distilled Wisdom, using 40", 1, true) ~= nil, true, "craft with what is there"); eq(o:find("Thorium Bar", 1, true), nil, "none owned"); dump(OUT .. "/ui-own.json")

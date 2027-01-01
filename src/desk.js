@@ -44,7 +44,7 @@ function usePlan(q,ty,title){const buy=[],cr=!!q.out[0].P;let k=0;
 // One row an item, in the order to make them. Tables to place go on the row of the first craft that needs them.
 function craftRows(q){const m=new Map(),told=new Set();for(const e of q.steps){const st=stationOf(e.r),f=stepFor(e),o=m.get(e.id);if(o){o.n+=e.n;if(f&&!o.fo)o.fo=f;continue}
     const t=TABLES[st]&&!told.has(st)?q.tables.filter(t=>t.s===st).reduce((a,t)=>a+t.k,0):0;if(t)told.add(st);
-    m.set(e.id,{id:e.id,n:e.n,who:stepWho(e),...(f?{fo:f}:{}),...(st?{st}:{}),...(t?{tn:t}:{}),...(e.last?{}:{sub:1})})}
+    m.set(e.id,{id:e.id,s:e.r.spell,n:e.n,who:stepWho(e),...(f?{fo:f}:{}),...(st?{st}:{}),...(t?{tn:t}:{}),...(e.last?{}:{sub:1})})}
   return [...m.values()]}
 
 // Where a recipe is made, and the table's cost for each item when one table is used for a full 15 minutes or a day's sales.

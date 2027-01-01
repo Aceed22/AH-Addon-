@@ -10,6 +10,14 @@ ns.PROFESSION_ICON = { alchemy = 136240, blacksmithing = 136241, cooking = 13397
   leatherworking = 133611, mining = 136248, tailoring = 136249 }
 
 local function yes(fn) return fn and fn() end
+-- The profession whose window is open, and the number that opens one.
+function ns.ProfessionOpen()
+  local base = C_TradeSkillUI.GetBaseProfessionInfo and C_TradeSkillUI.GetBaseProfessionInfo()
+  if base then return KEY[base.professionID] or KEY[base.parentProfessionID or 0] or KEY[base.profession or 0] end
+end
+function ns.ProfessionLine(key)
+  for id, k in pairs(KEY) do if k == key then return id end end
+end
 -- Where a recipe has to be made and how long it takes, for the app. s is "" when it can be made anywhere.
 local function craftInfo(id)
   local T, out = C_TradeSkillUI, {}
