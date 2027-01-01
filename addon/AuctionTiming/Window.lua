@@ -12,7 +12,7 @@ end
 local function num(n) return BreakUpLargeNumbers(math.floor(n + .5)) end
 -- v: how many sell a day; 0 means the app has no sales figures for that auction house
 local function sold(v) return not v and "" or v == 0 and " · sales there aren’t known" or " · about " .. (v < 10 and ("%.1f"):format(v):gsub("%.0$", "") or num(v)) .. " sold a day" end
-local function toggleDone(key) return function() local p = ns.Progress(); p.done[key] = not p.done[key] or nil; ns.Changed() end end
+local function toggleDone(key, row) return function() local p = ns.Progress(row); p.done[key] = not p.done[key] or nil; ns.Changed() end end
 local function noData()
   if ns.data.made then return end
   list:Note("No prices here yet. Open the Auction Timing app on your computer, then press Sync at the top of this window.", C.ink)
@@ -36,18 +36,28 @@ local function craftable(o, row, craft)
 end
 local PAGES = {}
 -- plan -----------------------------------------------------------------------
-PAGES.plan = { "My plan", "Interface\\Icons\\INV_Misc_Note_01", function()
+PAGES.plan = { "My plans", "Interface\\Icons\\INV_Misc_Note_01", function()
   if noData() then return end
-  local plan = ns.data.plan
+  local plan, all = ns.Plan(), ns.Plans()
   if not plan then list:Note("You haven’t sent a plan yet. In the app, open Generate plan, type your gold, pick a plan and press “Use this plan”. Then press Sync here.", C.ink) return end
-  local p = ns.Progress()
+  local p = ns.Progress(plan)
+  if #all > 1 then
+    list:Head("Your plans", "Click one to see it")
+    for _, q in ipairs(all) do
+      local b, c, s = ns.Open(q); local o = {}
+      if b > 0 then o[#o + 1] = b .. " to buy" end; if c > 0 then o[#o + 1] = c .. " to craft" end; if s > 0 then o[#o + 1] = s .. " to sell" end
+      list:Row({ icon = q.goal == "today" and "Interface\\Icons\\INV_Misc_PocketWatch_02" or "Interface\\Icons\\INV_Misc_Note_01", title = q.title, titleColour = q == plan and C.sand or nil, sub = ns.Ended(q) and "Ended" or #o > 0 and table.concat(o, ", ") or "All done",
+        a = ns.Money(q.profit), b = q == plan and "showing below" or "profit", onClick = q ~= plan and function() ns.db.planId = q.id; ns.Changed() end or nil })
+    end
+  end
   list:Head(plan.title, "Made " .. date("%a %d %b", plan.made))
+  if ns.Ended(plan) then list:Note("This plan’s time is over, so its prices are out of date. Make a new one in the app.", C.hi) end
   list:Row({ icon = "Interface\\Icons\\INV_Misc_Coin_01", title = "Expected profit, after the auction cut", sub = "You spend " .. ns.Money(plan.spend), a = ns.Money(plan.profit), aColour = C.good })
   list:Head("1. Buy", plan.craft and #plan.craft > 0 and "Materials" or "")
   for _, r in ipairs(plan.buy) do
     local left, want = ns.LeftToBuy(r), ns.Want(r)
     list:Row({ item = r.id, title = num(want) .. " × " .. ns.Name(r.id), sub = (r.table and "Crafting table · " or "") .. r.when, a = ns.Money(r.max) .. " or less", b = left == 0 and "Done" or left < want and num(left) .. " left" or "each",
-      frac = (want - left) / want, done = left == 0, onCheck = toggleDone("b" .. r.key) })
+      frac = (want - left) / want, done = left == 0, onCheck = toggleDone("b" .. r.key, r) })
   end
   if #plan.buy == 0 then list:Note("You already own all the materials.") end
   if plan.craft and #plan.craft > 0 then
@@ -55,14 +65,14 @@ PAGES.plan = { "My plan", "Interface\\Icons\\INV_Misc_Note_01", function()
     local camp = false
     for _, r in ipairs(plan.craft) do
       local made = p.made[r.id] or 0
-      list:Row(craftable({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = stepLine(r), more = r.tn and "Place " .. (r.tn == 1 and an(r.st) or num(r.tn) .. " × " .. r.st) .. " first" or nil, a = made > 0 and num(math.min(made, r.n)) .. " made" or "", frac = made / r.n, done = p.done["c" .. r.id] or made >= r.n, onCheck = toggleDone("c" .. r.id) }, r, true))
+      list:Row(craftable({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = stepLine(r), more = r.tn and "Place " .. (r.tn == 1 and an(r.st) or num(r.tn) .. " × " .. r.st) .. " first" or nil, a = made > 0 and num(math.min(made, r.n)) .. " made" or "", frac = made / r.n, done = p.done["c" .. r.id] or made >= r.n, onCheck = toggleDone("c" .. r.id, r) }, r, true))
       camp = camp or r.tn
     end
     if camp then list:Note("A crafting table stands for 15 minutes and everyone in your camp can use it. Put it next to a lit campfire, outside cities. Each character can place one camp item an hour.") end
   end
   list:Head((plan.craft and #plan.craft > 0 and "3" or "2") .. ". Sell", plan.where)
   for _, r in ipairs(plan.sell) do
-    list:Row({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = r.when .. sold(r.v), a = ns.Money(r.price), b = "each", done = p.done["s" .. r.id], onCheck = toggleDone("s" .. r.id) })
+    list:Row({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = r.when .. sold(r.v), a = ns.Money(r.price), b = "each", done = p.done["s" .. r.id], onCheck = toggleDone("s" .. r.id, r) })
   end
 end }
 
@@ -86,24 +96,31 @@ local function search(rows)
 end
 PAGES.shop = { "Shopping list", "Interface\\Icons\\INV_Misc_Bag_10", function()
   if noData() then return end
-  local plan = ns.data.plan
-  if not plan then list:Note("Send a plan from the app and its shopping list shows here.", C.ink) return end
-  local cost, open = 0, {}
-  for _, r in ipairs(plan.buy) do local left = ns.LeftToBuy(r); if left > 0 then open[#open + 1] = { r, left }; cost = cost + left * r.max end end
-  if #open == 0 then list:Note("Everything on the list is bought.", C.good) return end
+  local plans = ns.Going()
+  if #ns.Plans() == 0 then list:Note("Send a plan from the app and its shopping list shows here.", C.ink) return end
+  local cost, all, groups = 0, {}, {}
+  for _, plan in ipairs(plans) do
+    local g = { plan = plan, cost = 0 }
+    for _, r in ipairs(plan.buy) do local left = ns.LeftToBuy(r); if left > 0 then g[#g + 1] = { r, left }; all[#all + 1] = r; g.cost = g.cost + left * r.max end end
+    if #g > 0 then groups[#groups + 1] = g; cost = cost + g.cost end
+  end
+  if #all == 0 then list:Note("Everything on the list is bought.", C.good) return end
   list:Head("Left to buy", "About " .. ns.Money(cost))
-  local p = ns.Progress()
   if searchable() then
-    list:Row({ icon = "Interface\\Icons\\INV_Misc_Spyglass_03", title = "Search for all of these", sub = "Opens the results in Auctionator, with these amounts", onClick = function() search(plan.buy) end })
+    list:Row({ icon = "Interface\\Icons\\INV_Misc_Spyglass_03", title = "Search for all of these", sub = "Opens the results in Auctionator, with these amounts" .. (#groups > 1 and " from every plan" or ""), onClick = function() search(all) end })
   else
     list:Note(Auctionator and "Open the auction house to search for these with one click." or "With Auctionator installed you can search for these with one click, and see prices from your own scans.")
   end
-  for _, o in ipairs(open) do
-    local r, left = o[1], o[2]; local now, scan = ns.Price(r.id)
-    list:Row({ item = r.id, title = ns.Name(r.id), qty = { key = r.key, n = left, set = function(n) ns.SetLeft(r, n); ns.Changed() end },
-      sub = (r.table and "Crafting table · " or "") .. (p.want[r.key] and "Plan: " .. num(r.n) .. " · " or "") .. r.when .. (r.own and r.own > 0 and (" · you already have " .. num(r.own)) or ""),
-      a = "Pay up to " .. ns.Money(r.max), b = now and ((scan and "Scan: " or "Now: ") .. ns.Money(now)) or "", aColour = now and (now <= r.max and C.good or C.hi) or C.ink,
-      frac = (ns.Want(r) - left) / ns.Want(r), onCheck = toggleDone("b" .. r.key), onClick = searchable() and function() search({ r }) end or nil, hint = searchable() and "Click to search in Auctionator" or nil })
+  for _, g in ipairs(groups) do
+    if #plans > 1 then list:Head(g.plan.title, "About " .. ns.Money(g.cost)) end
+    local p = ns.Progress(g.plan)
+    for _, o in ipairs(g) do
+      local r, left = o[1], o[2]; local now, scan = ns.Price(r.id)
+      list:Row({ item = r.id, title = ns.Name(r.id), qty = { key = g.plan.id .. r.key, n = left, set = function(n) ns.SetLeft(r, n); ns.Changed() end },
+        sub = (r.table and "Crafting table · " or "") .. (p.want[r.key] and "Plan: " .. num(r.n) .. " · " or "") .. r.when .. (r.own and r.own > 0 and (" · you already have " .. num(r.own)) or ""),
+        a = "Pay up to " .. ns.Money(r.max), b = now and ((scan and "Scan: " or "Now: ") .. ns.Money(now)) or "", aColour = now and (now <= r.max and C.good or C.hi) or C.ink,
+        frac = (ns.Want(r) - left) / ns.Want(r), onCheck = toggleDone("b" .. r.key, r), onClick = searchable() and function() search({ r }) end or nil, hint = searchable() and "Click to search in Auctionator" or nil })
+    end
   end
 end }
 
@@ -362,8 +379,8 @@ end
 -- auction house, login and minimap ------------------------------------------
 local openedForYou
 function ns.AuctionOpened()
-  if ns.On("openAtAuction") and ns.data.plan and not (win and win:IsShown()) then
-    for _, r in ipairs(ns.data.plan.buy) do if ns.LeftToBuy(r) > 0 and (r.from or 0) <= time() then openedForYou = true; ns.Show("shop") return end end
+  if ns.On("openAtAuction") and not (win and win:IsShown()) then
+    for _, plan in ipairs(ns.Going()) do if ns.Open(plan, true) > 0 then openedForYou = true; ns.Show("shop") return end end
   end
   ns.Changed()
 end
@@ -390,11 +407,9 @@ end
 function ns.Login()
   ns.MinimapButton()
   C_Timer.After(6, function()
-    if not ns.On("loginSummary") or not ns.data.plan then return end
-    local now, buy, sell = time(), 0, 0
-    local p = ns.Progress()
-    for _, r in ipairs(ns.data.plan.buy) do if ns.LeftToBuy(r) > 0 and (r.from or 0) <= now then buy = buy + 1 end end
-    for _, r in ipairs(ns.data.plan.sell) do if not p.done["s" .. r.id] and (r.from or 0) <= now then sell = sell + 1 end end
+    if not ns.On("loginSummary") then return end
+    local buy, sell = 0, 0
+    for _, plan in ipairs(ns.Going()) do local b, _, s = ns.Open(plan, true); buy, sell = buy + b, sell + s end
     if buy + sell > 0 then ns.Print(("due now: %d to buy, %d to sell. Type /at to see them."):format(buy, sell)) end
   end)
 end

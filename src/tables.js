@@ -66,14 +66,14 @@ const tableNote=()=>'A crafting table stands for 15 minutes and everyone in your
 // Materials you own are used up before anything is bought or made for them.
 function finish(q){
   const out=q.out,own=new Map(),spare=new Map(),uses=new Map(),groups=new Map(),jobs=[];let steps=new Map(),mid=0;
-  const have=(id,n)=>{if(!own.has(id))own.set(id,owned(id));const h=Math.max(0,Math.min(n,own.get(id)));own.set(id,own.get(id)-h);return h};
-  const buy=(id,n,each,c,o={})=>{if(!(n>0))return;const any=o.any||c.any,k=any?'any':c.bd,h=o.own?0:have(id,n);if(!groups.has(k))groups.set(k,{ts:any?today0():c.bd,any,m:new Map()});
+  const have=(id,n)=>{if(!own.has(id))own.set(id,spareOf(id));const h=Math.max(0,Math.min(n,own.get(id)));own.set(id,own.get(id)-h);return h};
+  const buy=(id,n,each,c,o={})=>{if(!(n>0))return;const any=c.any||(o.any&&!c.now),k=any?'any':c.bd,h=o.own?0:have(id,n);if(!groups.has(k))groups.set(k,{ts:any?today0():c.bd,any,m:new Map()});
     const g=groups.get(k).m,e=g.get(id)||{id,name:M.it.get(id)?.name||o.name||'Item '+id,own:!!o.own,table:!!o.table,n:0,have:0,t:0};e.n+=n-h;e.have+=h;e.t+=n*each;g.set(id,e);c.spent+=n*each};
   const step=(id,r,k,c,last)=>{const e=steps.get(r)||{id,r,k:0,n:0,last:false,fo:new Set()};e.k+=k;e.n+=k*r.qty;if(last){e.last=true;e.c=c}else e.fo.add(c.x.name);steps.set(r,e);
     const s=stationOf(r);if(TABLES[s])jobs.push({s,sec:k*secsOf(r),c,bd:c.bd,sd:Math.max(c.bd,c.sd)})};
   // Cooldown uses someone has before the item is due, keeping one for a cooldown craft the plan also sells.
   const locked=r=>/^Transmute: /.test(r.name)?new Set(out.filter(c=>c.P.cool&&/^Transmute: /.test(c.P.r.name)&&c.P.r!==r).flatMap(c=>c.P.crew||[])):new Set();
-  const left=(r,end)=>{const now=Date.now()/1000,l=who(r).filter(c=>!locked(r).has(c));let n=0;for(const c of l){const a=Math.max(now,readyAt(c,r));if(end>=a)n+=Math.min(usesOf(c,r,COOL[r.name]),Math.floor((end-a)/3600/COOL[r.name])+1)}
+  const left=(r,end)=>{const now=Date.now()/1000,l=who(r).filter(c=>!locked(r).has(c));let n=0;for(const c of l){const a=Math.max(now,readyAt(c,r));if(end>=a)n+=Math.min(freeOf(c,r,COOL[r.name]),Math.floor((end-a)/3600/COOL[r.name])+1)}
     return Math.max(0,n-(uses.get(r)||0)-(out.some(c=>c.P.r===r)?1:0))};
   const need=(m,n,c,seen)=>{
     const y=c.P.mats.find(o=>o.id===m),mk=seen.includes(m)?null:makes(c.P.c,m);
@@ -81,12 +81,12 @@ function finish(q){
     if(mk){const u=mk.cost??unitOf(m,c.P.c.noTab);let h=have(m,n);mid+=h*u;c.spent+=h*u;n-=h;h=Math.min(n,spare.get(m)||0);if(h){spare.set(m,spare.get(m)-h);n-=h}
       if(!(n>0))return;const k=Math.ceil(n/mk.r.qty-1e-6);spare.set(m,(spare.get(m)||0)+k*mk.r.qty-n);for(const [i,q] of mk.r.reagents)need(i,q*k,c,[...seen,m]);return step(m,mk.r,k,c)}
     const cr=COOLED().get(m)?.find(r=>!seen.includes(m)&&who(r).length&&r.reagents.reduce((t,[i,q])=>t+unitOf(i)*q,0)<.9*r.qty*(M.it.get(m)?.mkt||0));
-    if(cr){if(!own.has(m))own.set(m,owned(m));const k=Math.min(Math.floor(Math.max(0,n-own.get(m))/cr.qty),left(cr,c.sany?c.bd+DAY/2:c.sd));
+    if(cr){if(!own.has(m))own.set(m,spareOf(m));const k=Math.min(Math.floor(Math.max(0,n-own.get(m))/cr.qty),left(cr,c.now?Date.now()/1000+hoursToday()*1800:c.sany?c.bd+DAY/2:c.sd));
       if(k>0){uses.set(cr,(uses.get(cr)||0)+k);for(const [i,q] of cr.reagents)buy(i,q*k,M.it.get(i)?.mkt||0,c,{any:1});step(m,cr,k,c);n-=k*cr.qty}}
     buy(m,n,y?y.lvl*c.f:M.it.get(m)?.mkt||0,c,{name:y?.name})};
   const order=[...out].sort((a,b)=>(a.P.cool?1:0)-(b.P.cool?1:0)||a.bd-b.bd);
   for(const c of order){c.spent=c.tab=0;c.f=c.cost/(c.P.mats.reduce((t,y)=>t+y.q*y.lvl,0)||1);
-    const u=uses.get(c.P.r);if(u){const all=(c.P.crew||[]).reduce((t,w)=>t+usesOf(w,c.P.r,c.P.cool),0);c.n=Math.max(1,Math.min(c.n/c.step,all-u))*c.step}
+    const u=uses.get(c.P.r);if(u){const all=(c.P.crew||[]).reduce((t,w)=>t+(c.now?usesToday(w,c.P):freeOf(w,c.P.r,c.P.cool)),0);c.n=Math.max(1,Math.min(c.n/c.step,all-u))*c.step}
     const k=Math.ceil(c.n/c.P.r.qty-1e-6);for(const [i,a] of c.P.r.reagents)need(i,a*k,c,[c.x.id]);step(c.x.id,c.P.r,k,c,true)}
   // Crafts at the same table share it when one day suits them all.
   const tables=[];for(const s of new Set(jobs.map(j=>j.s))){let l=jobs.filter(j=>j.s===s).sort((a,b)=>a.sd-b.sd);const T=tableOf(s);

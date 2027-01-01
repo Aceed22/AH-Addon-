@@ -30,6 +30,16 @@ function save(R){const now=Math.floor(Date.now()/1000),sp=n=>R.find(r=>r.name===
   const nt=await p.evaluate(()=>{const B=RC.recipes.find(r=>r.name==='Mongoose Boots'),c=n=>({n:1,r:0,make:[15407],own:{},noTab:n}),set=(id,v)=>{M.it.get(id).mkt=v};set(15409,1e5);set(15407,9e4);resetPlans();const was=gp.notab,o={with:plan(B.product,c(false)).subs.length,without:plan(B.product,c(true)).subs.length};
     gp.notab=true;const a=craftCands();o.tab=a.filter(x=>needsTable(x.P.r)||x.P.subs.some(s=>needsTable(s.r))).length;o.some=a.length>0;gp.notab=false;o.back=craftCands().some(x=>needsTable(x.P.r));gp.notab=was;resetPlans();return o});
   assert.deepEqual(nt,{with:1,without:0,tab:0,some:true,back:true},'crafting tables can be left out');
+  // Several plans: a new one leaves alone what the others need, and a plan for today is bought, made and sold today.
+  const mp=await p.evaluate(async()=>{const o={},B=RC.recipes.find(r=>r.name==='Transmute: Arcanite'),A=12360,cds=who(B),was=plans,g0={...gp};plans=[];gp.gold='500';CL=null;
+    const P=plan(A,{n:1,r:M.by.get(A).indexOf(B),make:[],own:{}}),mk=(n,x={})=>finish({out:[{x:P.x,P:{...P,crew:cds},n,step:1,cost:P.cost,sale:P.sale,cut:.05,vol:{day:5},bd:today0(),any:true,sd:today0(),sany:true,...x}]});
+    o.before=freeOf(cds[0],B,47);const q=mk(cds.length);q.out=[q.steps.at(-1).c];q.profit=1;await usePlan(q,'craft','One');o.cu=Object.values(plans[0].craft.at(-1).cu);o.after=freeOf(cds[0],B,47);
+    const other=RC.recipes.find(r=>r.name==='Transmute: Undeath to Water');o.timer=freeOf(cds[0],other,23);o.keep=claims().keep.get(12363)>=cds.length;o.cap=leave([{x:{id:A},cap:10,sany:true}])[0].cap===10-cds.length;
+    gp.rep=plans[0].id;CL=null;o.rep=freeOf(cds[0],B,47);const id=plans[0].id;await usePlan(q,'craft','Two');o.swap=plans.length===1&&plans[0].id!==id||plans[0].title==='Two'&&plans.length===1;
+    gp.goal='today';gp.hrs=4;gp.by='';CL=null;const c=craftCands(false,true);o.today=c.length>0&&c.every(x=>x.now&&x.sd===today0()&&x.cap<=Math.max(x.step,x.vol.n)&&x.sale<=x.x.mkt);
+    const t=spread(c,5e6);if(t.out.length){await usePlan(t,'craft','Now');o.first=here()[0].title;o.when=here()[0].buy.every(r=>r.when==='Today');o.secs=planSecs(t)<=7200}plans[plans.length-1].till=1;CL=null;o.ended=here().at(-1).till===1;
+    plans=was;Object.assign(gp,g0);gp.rep='';gp.hrs='';gp.goal='week';resetPlans();savePlans();return o});
+  assert.equal(mp.before-mp.after,1,'a planned cooldown is taken');assert.deepEqual([mp.cu[0],mp.timer,mp.keep,mp.cap,mp.rep===mp.before,mp.swap,mp.today,mp.ended],[1,0,true,true,true,true,true,true],JSON.stringify(mp));assert(mp.first===undefined||mp.first==='Now'&&mp.when&&mp.secs,JSON.stringify(mp));
   // Deposits, your own sales and what to do with what you own.
   const ow=await p.evaluate(()=>{const x=M.it.get(RC.recipes.find(r=>r.name==='Flask of Distilled Wisdom').product),now=Date.now()/1000,keep=dk.saves,F=()=>{M.best=undefined;resetPlans()};F();const o={};
     o.dep=[2,8,24].map(h=>{cc.hrs=h;return depositOf(x)/vendorOf(x)});cc.hrs=24;o.neu=depositOf(x,true)/depositOf(x);const q=autoPlan(holdCands(),5e6);o.sum=Math.abs(q.gross-q.cut-q.dep-q.cost-q.profit)<1&&q.dep>0;

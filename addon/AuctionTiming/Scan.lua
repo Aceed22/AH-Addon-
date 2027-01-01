@@ -95,7 +95,7 @@ local function scanTools()
         c.cd[t.spell] = time() + math.floor(left)
         if was and was <= time() and left > t.c * 3600 - 600 then
           ns.db.crafted[t.spell] = (ns.db.crafted[t.spell] or 0) + 1
-          local p = ns.Progress(); if p then p.made[t.makes] = (p.made[t.makes] or 0) + 1 end
+          ns.Made(t.makes, 1)
         end
       elseif not was then c.cd[t.spell] = 0 end
     else c.cd[t.spell] = nil end
@@ -356,7 +356,7 @@ local H = {
     local r = ns.data.recipes[spell]
     if not r or r.t or not ns.Knows(ns.char, spell) then return end
     ns.db.crafted[spell] = (ns.db.crafted[spell] or 0) + 1
-    local p = ns.Progress(); if p then p.made[r.p] = (p.made[r.p] or 0) + r.q end
+    ns.Made(r.p, r.q)
     if r.c then C_Timer.After(1.5, ns.ScanCooldowns) end
     ns.Changed()
   end,

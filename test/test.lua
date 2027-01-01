@@ -40,7 +40,7 @@ tools[15846] = 1; fire("BAG_UPDATE_DELAYED"); run(); eq(c.tools[15846], true, "s
 eq((ns.Cost(15407)), 90000, "no one can make the hide"); c.profs.leatherworking = { n = 2, skill = 240, recipes = { [19047] = true, [22922] = true } }; eq(ns.Knows(c, 19566), false, "skill too low"); c.profs.leatherworking.skill = 260; eq(ns.Knows(c, 19566), true)
 local hide, made = ns.Cost(15407); eq(hide, 30 + (513 + 117600) / 2, "hide made, not bought"); eq(made, true); eq((ns.Cost(15409)), 117600, "a cooldown craft is not counted as unlimited")
 eq(ns.CraftProfit(ns.data.recipes[22922]), 320500 * .95 - 2 * hide - 12 * 1573 - 2000, "boots from home-made hides, table included")
-eq(c.cd[19566], 0, "ready"); toolcd[15846] = 255590; fire("BAG_UPDATE_COOLDOWN"); run(); eq(c.cd[19566], NOW + 255590, "shaker cooldown"); eq(P.made[15409], 1, "use counted"); fire("BAG_UPDATE_COOLDOWN"); run(); eq(P.made[15409], 1, "only once"); eq(AuctionTimingDB.crafted[19566], 1)
+eq(c.cd[19566], 0, "ready"); table.insert(ns.data.plan.craft, { id = 15409, n = 1 }); toolcd[15846] = 255590; fire("BAG_UPDATE_COOLDOWN"); run(); eq(c.cd[19566], NOW + 255590, "shaker cooldown"); eq(P.made[15409], 1, "use counted"); fire("BAG_UPDATE_COOLDOWN"); run(); eq(P.made[15409], 1, "only once"); eq(AuctionTimingDB.crafted[19566], 1); table.remove(ns.data.plan.craft)
 ns.data.plan.buy[4] = { key = "4", id = 279945, n = 1, max = 24497, when = "Any day, from now", from = 0, table = 1 }
 table.insert(ns.data.plan.craft, { id = 15409, n = 1, who = "Brewina", fo = "Cured Rugged Hide", sub = 1 }); table.insert(ns.data.plan.craft, { id = 15407, n = 2, who = "Brewina", fo = "Mongoose Boots", st = "Tanning Rack", tn = 1, sub = 1 }); table.insert(ns.data.plan.craft, { id = 18506, n = 1, who = "Brewina", st = "Sewing Machine", tn = 2 })
 ns.data.best[3] = { s = 22922, p = 140000, n = 1, v = 1.7, b = "Saturday", t = "any day", m = { 15407 } }
@@ -107,6 +107,22 @@ D[765].u = 1; vendor[765] = 12; ns.ReadVendorPrices(); run(); eq(AuctionTimingDB
 fire("AUCTION_HOUSE_CLOSED")
 -- turning bag scan off forgets what was saved; a new plan starts clean; no data at all still opens
 ns.data.plan.id = "p2"; eq(next(ns.Progress().bought), nil, "new plan")
+-- two plans at once: each has its own progress, and the shopping list holds both
+do
+  local function buy(id, n) C_AuctionHouse.ConfirmCommoditiesPurchase(id, n); fire("COMMODITY_PURCHASE_SUCCEEDED"); run() end
+  Auctionator.API.v1.MultiSearchAdvanced = function(_, t) searched = t end
+  local d = app(); local week = d.plan; week.id = "w"; week.craft[1].s = 17635
+  local today = { id = "t", goal = "today", title = "Make gold today, Sat, Jan 2", type = "craft", made = NOW, till = NOW + 9 * 3600, spend = 100000, profit = 90000, where = "On Alliance", buy = { { key = "1", id = 13468, n = 3, max = 71000, when = "Today", from = 0 } }, craft = { { id = 13511, s = 17635, n = 3, who = "Brewina" } }, sell = { { id = 13511, n = 3, price = 157000, when = "Today, as soon as you have them", from = 0 } } }
+  d.plans = { today, week }; d.plan = today; for k, v in pairs(d) do ns.data[k] = v end; ns.craft = {}
+  eq(ns.Plan(), today, "today's plan first"); buy(13468, 5); eq(ns.Progress(today).bought["1"], 3, "the plan you look at first"); eq(ns.Progress(week).bought["1"], 2, "then the other")
+  fire("AUCTION_HOUSE_SHOW"); ns.Show("shop"); run(); dump(OUT .. "/ui-shop1.json"); local f = io.open(OUT .. "/ui-shop1.json"); local t = f:read("*a"); f:close(); eq(t:find("Buy and craft with 500g", 1, true) ~= nil, true, "grouped by plan"); eq(t:find("Make gold today", 1, true), nil, "nothing left for today")
+  today.buy[1].n = 7; ns.Show("shop"); run(); click("Search for all of these"); eq(searched[1].quantity, 4 + 8 + 5, "added up over the plans"); dump(OUT .. "/ui-shop2.json")
+  ns.Show("plan"); run(); dump(OUT .. "/ui-plans.json"); click("Buy and craft with 500g"); run(); eq(ns.Plan(), week, "click to switch"); eq(ns.db.planId, "w")
+  ns.craft = { row = today.craft[1], spell = 17635, craft = true }; for _ = 1, 4 do fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 17635) end; run()
+  eq(ns.Progress(today).made[13511], 3, "counts for the plan you clicked"); eq(ns.Progress(week).made[13511], 1, "the rest goes to the other"); ns.craft = {}
+  today.till = NOW - 1; buy(13468, 1); eq(ns.Progress(today).bought["1"], 3, "an ended plan takes nothing"); eq(#ns.Going(), 1); ns.db.planId = "t"; ns.Show("plan"); run(); eq(texts():find("Ended", 1, true) ~= nil, true)
+  ns.db.planId = "gone"; eq(ns.Plan(), today, "falls back"); fire("AUCTION_HOUSE_CLOSED")
+end
 ns.data = { items = {}, recipes = {}, best = {}, watch = {} }; for _, k in ipairs({ "plan", "shop", "mine", "own", "craft", "learn", "cd", "items", "profit" }) do ns.Show(k); run() end
 -- write a saved file the way the game does, for the app's reader
 local function ser(v, t) if type(v) ~= "table" then return type(v) == "string" and ("%q"):format(v) or tostring(v) end; local o = {}; for i, x in ipairs(v) do o[#o + 1] = ser(x) .. ", -- [" .. i .. "]\n" end; for k, x in pairs(v) do if not (type(k) == "number" and k >= 1 and k <= #v and k % 1 == 0) then o[#o + 1] = "[" .. (type(k) == "string" and ("%q"):format(k) or k) .. "] = " .. ser(x) .. ",\n" end end; return "{\n" .. table.concat(o) .. "}" end

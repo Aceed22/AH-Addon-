@@ -42,14 +42,11 @@ local function names(spell)
   table.sort(o); return table.concat(o, " or ")
 end
 
-local function left(row)
-  local p = ns.Progress()
-  return p and row.n and not p.done["c" .. row.id] and math.max(0, row.n - (p.made[row.id] or 0)) or 0
-end
--- The next thing in the plan this character can make.
+local function left(row) return ns.LeftToMake(row) end
+-- The next thing in the same plan this character can make.
 local function nextRow(after)
   local seen = false
-  for _, row in ipairs(ns.data.plan and ns.data.plan.craft or {}) do
+  for _, row in ipairs(after.plan and after.plan.craft or {}) do
     if seen and left(row) > 0 then local spell = ns.RecipeFor(row); if spell and not ns.data.recipes[spell].t then return row end end
     if row == after then seen = true end
   end

@@ -109,35 +109,80 @@ function ns.Owned(id)
   return total, who
 end
 
--- progress through the plan the app sent
-function ns.Progress()
-  local plan = ns.data.plan
+-- The plans the app sent, today's first. Each row remembers which plan it belongs to.
+function ns.Plans()
+  local d = ns.data
+  local l = d.plans or d.plan and { d.plan } or {}
+  for _, plan in ipairs(l) do for _, k in ipairs({ "buy", "craft", "sell" }) do for _, r in ipairs(plan[k] or {}) do r.plan = plan end end end
+  return l
+end
+function ns.Ended(plan) return plan.till and plan.till < time() or false end
+-- The plan you are looking at.
+function ns.Plan()
+  local l = ns.Plans()
+  for _, plan in ipairs(l) do if plan.id == ns.db.planId then return plan end end
+  return l[1]
+end
+-- Plans still going, with the one you are looking at first: what you buy or make counts for that one before the others.
+function ns.Going()
+  local o, now = {}, ns.Plan()
+  if now and not ns.Ended(now) then o[1] = now end
+  for _, plan in ipairs(ns.Plans()) do if plan ~= now and not ns.Ended(plan) then o[#o + 1] = plan end end
+  return o
+end
+-- Progress through one plan. of: the plan or one of its rows; nil for the one you are looking at.
+function ns.Progress(of)
+  local plan = of and (of.plan or of.sell and of) or ns.Plan()
   if not plan then return end
-  local p = ns.db.progress
-  if not p or p.id ~= plan.id then p = { id = plan.id, bought = {}, made = {}, done = {} }; ns.db.progress = p end
-  p.want = p.want or {}
+  local all = ns.db.progressOf
+  local p = all[plan.id]
+  if not p then p = { id = plan.id, bought = {}, made = {}, done = {} }; all[plan.id] = p end
+  p.want, p.seen = p.want or {}, time()
   return p
 end
 -- How many of a row to buy in all: the amount you typed in the shopping list, otherwise the plan's.
-function ns.Want(row) return ns.Progress().want[row.key] or row.n end
+function ns.Want(row) return ns.Progress(row).want[row.key] or row.n end
 function ns.SetLeft(row, n) -- n: how many more to buy; nil or 0 goes back to the plan's amount
-  local p = ns.Progress()
+  local p = ns.Progress(row)
   p.want[row.key] = n and n > 0 and (p.bought[row.key] or 0) + n or nil
 end
 function ns.LeftToBuy(row)
-  local p = ns.Progress()
+  local p = ns.Progress(row)
   if p.done["b" .. row.key] then return 0 end
   return math.max(0, ns.Want(row) - (p.bought[row.key] or 0))
 end
+function ns.LeftToMake(row)
+  local p = ns.Progress(row)
+  return p and row.n and not p.done["c" .. row.id] and math.max(0, row.n - (p.made[row.id] or 0)) or 0
+end
 function ns.Bought(id, n)
-  local p = ns.Progress()
-  if not p then return end
-  for _, row in ipairs(ns.data.plan.buy) do -- the same item can be due on two days: fill the first one first
-    if row.id == id and n > 0 then
-      local take = math.min(n, math.max(0, ns.Want(row) - (p.bought[row.key] or 0)))
-      p.bought[row.key], n = (p.bought[row.key] or 0) + take, n - take
+  for _, plan in ipairs(ns.Going()) do
+    local p = ns.Progress(plan)
+    for _, row in ipairs(plan.buy) do -- the same item can be due on two days: fill the first one first
+      if row.id == id and n > 0 then
+        local take = math.min(n, ns.LeftToBuy(row))
+        p.bought[row.key], n = (p.bought[row.key] or 0) + take, n - take
+      end
     end
   end
+end
+-- Counts a craft for the plan whose row you clicked, then for any other that still needs it.
+function ns.Made(id, n)
+  local first, l = ns.craft and ns.craft.row and ns.craft.row.plan, ns.Going()
+  if first then table.insert(l, 1, first) end
+  for _, plan in ipairs(l) do for _, row in ipairs(plan.craft or {}) do
+    local left = row.id == id and n > 0 and ns.LeftToMake(row) or 0
+    if left > 0 then local p, take = ns.Progress(plan), math.min(n, left); p.made[id], n = (p.made[id] or 0) + take, n - take end
+  end end
+end
+-- How many rows still have something to buy, make and sell. due: only count what can be done by now.
+function ns.Open(plan, due)
+  local p, b, c, s = ns.Progress(plan), 0, 0, 0
+  local function on(r) return not due or (r.from or 0) <= time() end
+  for _, r in ipairs(plan.buy) do if ns.LeftToBuy(r) > 0 and on(r) then b = b + 1 end end
+  for _, r in ipairs(plan.craft or {}) do if ns.LeftToMake(r) > 0 then c = c + 1 end end
+  for _, r in ipairs(plan.sell) do if not p.done["s" .. r.id] and on(r) then s = s + 1 end end
+  return b, c, s
 end
 
 -- redraw once however many things changed
@@ -159,7 +204,9 @@ f:SetScript("OnEvent", function(_, event, arg)
     local db = type(AuctionTimingDB) == "table" and AuctionTimingDB or {}
     AuctionTimingDB, ns.db = db, db
     db.v = 1
-    for _, k in ipairs({ "settings", "chars", "sales", "buys", "seen", "crafted", "scan", "craftInfo", "expired", "deposit", "vendor", "favor" }) do db[k] = db[k] or {} end
+    for _, k in ipairs({ "settings", "chars", "sales", "buys", "seen", "crafted", "scan", "craftInfo", "expired", "progressOf", "deposit", "vendor", "favor" }) do db[k] = db[k] or {} end
+    if db.progress then db.progressOf[db.progress.id or ""] = db.progressOf[db.progress.id or ""] or db.progress; db.progress = nil end -- before 1.7 there was one plan
+    for id, p in pairs(db.progressOf) do if (p.seen or time()) < time() - 60 * 86400 then db.progressOf[id] = nil end end
     for k, v in pairs(ns.DEFAULTS) do if db.settings[k] == nil then db.settings[k] = v end end
     if type(AuctionTimingData) == "table" and AuctionTimingData.v == 1 then ns.data = AuctionTimingData end
   elseif event == "PLAYER_LOGIN" then
