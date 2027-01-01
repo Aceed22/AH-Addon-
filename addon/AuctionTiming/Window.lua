@@ -28,9 +28,9 @@ PAGES.plan = { "My plan", "Interface\\Icons\\INV_Misc_Note_01", function()
   list:Row({ icon = "Interface\\Icons\\INV_Misc_Coin_01", title = "Expected profit, after the auction cut", sub = "You spend " .. ns.Money(plan.spend), a = ns.Money(plan.profit), aColour = C.good })
   list:Head("1. Buy", plan.craft and #plan.craft > 0 and "Materials" or "")
   for _, r in ipairs(plan.buy) do
-    local left = ns.LeftToBuy(r)
-    list:Row({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = r.when, a = ns.Money(r.max) .. " or less", b = left == 0 and "Done" or left < r.n and num(left) .. " left" or "each",
-      frac = (r.n - left) / r.n, done = left == 0, onCheck = toggleDone("b" .. r.key) })
+    local left, want = ns.LeftToBuy(r), ns.Want(r)
+    list:Row({ item = r.id, title = num(want) .. " × " .. ns.Name(r.id), sub = r.when, a = ns.Money(r.max) .. " or less", b = left == 0 and "Done" or left < want and num(left) .. " left" or "each",
+      frac = (want - left) / want, done = left == 0, onCheck = toggleDone("b" .. r.key) })
   end
   if #plan.buy == 0 then list:Note("You already own all the materials.") end
   if plan.craft and #plan.craft > 0 then
@@ -48,28 +48,42 @@ end }
 
 -- shopping -------------------------------------------------------------------
 local function searchable() return ns.atAuction and Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.MultiSearchExact end
-local function search(names)
-  local ok = pcall(Auctionator.API.v1.MultiSearchExact, ADDON, names)
+-- rows: what to search for. Each item goes once, with the amount still to buy as its quantity.
+local function search(rows)
+  local terms, names, seen = {}, {}, {}
+  for _, r in ipairs(rows) do
+    local left = ns.LeftToBuy(r)
+    if seen[r.id] then seen[r.id].quantity = seen[r.id].quantity + left
+    elseif left > 0 then
+      local t = { searchString = ns.Name(r.id), isExact = true, quantity = left }
+      seen[r.id], terms[#terms + 1], names[#names + 1] = t, t, t.searchString
+    end
+  end
+  if #terms == 0 then return end
+  local api, ok = Auctionator.API.v1
+  if api.MultiSearchAdvanced then ok = pcall(api.MultiSearchAdvanced, ADDON, terms) else ok = pcall(api.MultiSearchExact, ADDON, names) end
   if not ok then ns.Print("Auctionator couldn’t start that search. Open the auction house and try again.") end
 end
 PAGES.shop = { "Shopping list", "Interface\\Icons\\INV_Misc_Bag_10", function()
   if noData() then return end
   local plan = ns.data.plan
   if not plan then list:Note("Send a plan from the app and its shopping list shows here.", C.ink) return end
-  local names, cost, open = {}, 0, {}
-  for _, r in ipairs(plan.buy) do local left = ns.LeftToBuy(r); if left > 0 then open[#open + 1] = { r, left }; names[#names + 1] = ns.Name(r.id); cost = cost + left * r.max end end
+  local cost, open = 0, {}
+  for _, r in ipairs(plan.buy) do local left = ns.LeftToBuy(r); if left > 0 then open[#open + 1] = { r, left }; cost = cost + left * r.max end end
   if #open == 0 then list:Note("Everything on the list is bought.", C.good) return end
   list:Head("Left to buy", "About " .. ns.Money(cost))
+  local p = ns.Progress()
   if searchable() then
-    list:Row({ icon = "Interface\\Icons\\INV_Misc_Spyglass_03", title = "Search for all of these", sub = "Opens the results in Auctionator", onClick = function() search(names) end })
+    list:Row({ icon = "Interface\\Icons\\INV_Misc_Spyglass_03", title = "Search for all of these", sub = "Opens the results in Auctionator, with these amounts", onClick = function() search(plan.buy) end })
   else
     list:Note(Auctionator and "Open the auction house to search for these with one click." or "With Auctionator installed you can search for these with one click, and see prices from your own scans.")
   end
   for _, o in ipairs(open) do
     local r, left = o[1], o[2]; local now, scan = ns.Price(r.id)
-    list:Row({ item = r.id, title = num(left) .. " × " .. ns.Name(r.id), sub = r.when .. (r.own and r.own > 0 and (" · you already have " .. num(r.own)) or ""),
+    list:Row({ item = r.id, title = ns.Name(r.id), qty = { key = r.key, n = left, set = function(n) ns.SetLeft(r, n); ns.Changed() end },
+      sub = (p.want[r.key] and "Plan: " .. num(r.n) .. " · " or "") .. r.when .. (r.own and r.own > 0 and (" · you already have " .. num(r.own)) or ""),
       a = "Pay up to " .. ns.Money(r.max), b = now and ((scan and "Scan: " or "Now: ") .. ns.Money(now)) or "", aColour = now and (now <= r.max and C.good or C.hi) or C.ink,
-      frac = (r.n - left) / r.n, onCheck = toggleDone("b" .. r.key), onClick = searchable() and function() search({ ns.Name(r.id) }) end or nil, hint = searchable() and "Click to search in Auctionator" or nil })
+      frac = (ns.Want(r) - left) / ns.Want(r), onCheck = toggleDone("b" .. r.key), onClick = searchable() and function() search({ r }) end or nil, hint = searchable() and "Click to search in Auctionator" or nil })
   end
 end }
 

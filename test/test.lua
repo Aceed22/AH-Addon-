@@ -1,7 +1,7 @@
 dofile("mock.lua"); local DIR = "../addon/AuctionTiming"; local OUT = os.getenv("OUT") or "."
 local n = 0; local function eq(a, b, m) n = n + 1; if a ~= b then error((m or "") .. ": got " .. tostring(a) .. ", want " .. tostring(b), 2) end end
 local auct = { [765] = 9000, [13468] = 72000 }
-Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(c, id) assert(type(c) == "string" and type(id) == "number"); return auct[id] end, GetAuctionAgeByItemID = function() return 0 end, RegisterForDBUpdate = function(_, f) dbupdate = f end, MultiSearchExact = function(_, t) searched = t end } } }
+Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function(c, id) assert(type(c) == "string" and type(id) == "number"); return auct[id] end, GetAuctionAgeByItemID = function() return 0 end, RegisterForDBUpdate = function(_, f) dbupdate = f end, MultiSearchAdvanced = function(c, t) assert(type(c) == 'string'); searched = t end, MultiSearchExact = function(_, t) searched = t end } } }
 known = { [17187] = true, [17635] = true, [25146] = true }; cds = { [17187] = 7200 }
 local ns = load_addon(DIR)
 local function app() return { v = 1, made = NOW - 1800, house = "Alliance", zone = "Melbourne time", cut = .05,
@@ -38,6 +38,14 @@ AuctionTimingWindow = nil; for _, k in ipairs({ "plan", "shop", "craft", "cd", "
 -- auction house opens the list
 AuctionTimingWindow:Hide(); fire("AUCTION_HOUSE_SHOW"); eq(AuctionTimingWindow:IsShown(), false, "nothing due"); ns.data.plan.buy[2].from = 0; fire("AUCTION_HOUSE_SHOW"); eq(AuctionTimingWindow:IsShown(), true, "opens at the auction house"); run()
 for _, k in ipairs({ "plan", "shop", "craft", "cd", "items", "profit", "settings" }) do ns.Show(k); run(); dump(OUT .. "/ui-" .. k .. ".json") end
+-- amounts: sent to Auctionator, one line per item, and editable in the list
+ns.Show("shop"); run(); click("Search for all of these"); eq(#searched, 2, "one search per item"); eq(searched[1].searchString, "Dreamfoil"); eq(searched[1].quantity, 200); eq(searched[1].isExact, true); eq(searched[2].quantity, 3, "only what is left")
+local e = box("200"); e:SetFocus(); e:Type("45"); run(); eq(e:GetText(), "45"); click("Search for all of these"); eq(searched[1].quantity, 45, "typed amount, without pressing Enter"); e:ClearFocus(); run(); dump(OUT .. "/ui-amount.json")
+C_AuctionHouse.ConfirmCommoditiesPurchase(13463, 5); fire("COMMODITY_PURCHASE_SUCCEEDED"); run(); eq(box("40") == e, true, "counts down as you buy")
+e:SetFocus(); e:Type(""); e:ClearFocus(); run(); eq(e:GetText(), "195", "empty goes back to the plan"); click("Dreamfoil"); eq(#searched, 1); eq(searched[1].quantity, 195, "one item")
+e = box("195"); e:SetFocus(); ns.Show("plan"); run(); eq(e.focus, nil, "leaving the page ends typing"); eq(P.want["2"], nil)
+ns.data.plan.buy[3].n = 15; ns.Progress().done["b1"] = nil; ns.SetLeft(ns.data.plan.buy[1], 4); ns.Show("shop"); run(); click("Search for all of these"); eq(searched[1].quantity, 17, "same item on two days is added up")
+Auctionator.API.v1.MultiSearchAdvanced = nil; click("Search for all of these"); eq(searched[1], "Black Lotus", "older Auctionator")
 fire("AUCTION_HOUSE_CLOSED"); fire("PLAYER_LOGOUT"); eq(AuctionTimingDB.scan.Alliance.prices[13468][1], 72000, "scan saved")
 -- turning bag scan off forgets what was saved; a new plan starts clean; no data at all still opens
 ns.data.plan.id = "p2"; eq(next(ns.Progress().bought), nil, "new plan")

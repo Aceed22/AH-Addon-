@@ -123,7 +123,20 @@ function W.List(parent)
     t:ClearAllPoints(); t:SetPoint("TOPLEFT", 4, -y - 4); t:SetWidth(body:GetWidth() - 12); t:SetTextColor(unpack(colour or C.mut)); t:SetText(text); t:Show()
     y = y + t:GetStringHeight() + 14
   end
-  -- o: item or icon, title, sub, a, b (right side, two lines), aColour, done, onCheck, onClick, frac (0..1 bar), hint
+  -- An amount you can type over. It saves as you type; an empty box goes back to the plan's amount.
+  local function amount(r)
+    local e = CreateFrame("EditBox", nil, r); e:SetSize(58, 28); e:SetPoint("LEFT", 52, 0)
+    W.Box(e, C.bg)
+    e:SetAutoFocus(false); e:SetNumeric(true); e:SetMaxLetters(5); e:SetJustifyH("CENTER")
+    e:SetFont(MEDIA .. "Bold.ttf", 14, ""); e:SetTextColor(unpack(C.sand))
+    e:SetScript("OnEditFocusGained", function(s) s.now = s.qty; s:HighlightText() end)
+    e:SetScript("OnEditFocusLost", function(s) s.now = nil; s:HighlightText(0, 0); ns.Changed() end)
+    e:SetScript("OnTextChanged", function(s, typed) if typed and s.now then s.now.set(tonumber(s:GetText())) end end)
+    e:SetScript("OnEnterPressed", function(s) s:ClearFocus() end); e:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
+    W.Hint(e, "How many to buy", "Type a different amount to change it. Empty the box to go back to the plan’s amount. Auctionator gets this as the quantity.")
+    return e
+  end
+  -- o: item or icon, title, sub, a, b (right side, two lines), aColour, done, onCheck, onClick, frac (0..1 bar), hint, qty ({key, n, set}: an amount to edit)
   function s:Row(o)
     nr = nr + 1
     local r = rows[nr]
@@ -147,6 +160,14 @@ function W.List(parent)
     if o.item then r.icon:SetItem(o.item) else r.icon:SetTexture(o.icon or 134400) end
     r.title:SetText(o.title or ""); r.sub:SetText(o.sub or ""); r.a:SetText(o.a or ""); r.b:SetText(o.b or "")
     r.a:SetTextColor(unpack(o.aColour or C.ink)); r.title:SetTextColor(unpack(o.titleColour or C.ink))
+    if o.qty and not r.qty then r.qty = amount(r) end
+    if r.qty then
+      if r.qty.now and (not o.qty or r.qty.now.key ~= o.qty.key) then r.qty:ClearFocus() end -- this row now shows another item
+      r.qty.qty = o.qty; r.qty:SetShown(o.qty ~= nil)
+      if o.qty and not r.qty.now then r.qty:SetText(tostring(o.qty.n)) end
+    end
+    local x = o.qty and 120 or 54
+    r.title:SetPoint("TOPLEFT", x, -8); r.sub:SetPoint("TOPLEFT", x, -27)
     local gap = o.onCheck and -46 or -12
     r.a:ClearAllPoints(); r.a:SetPoint("TOPRIGHT", gap, -8); r.b:ClearAllPoints(); r.b:SetPoint("TOPRIGHT", gap, -27)
     r.check:SetShown(o.onCheck ~= nil); r.check.tick:SetShown(o.done); r.check:SetScript("OnClick", o.onCheck)

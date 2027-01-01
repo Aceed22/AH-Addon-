@@ -44,6 +44,11 @@ function R:SetColorTexture(r, g, b, a) assert(b); self.solid = { r, g, b, a or 1
 function R:SetVertexColor(r, g, b, a) assert(b); self.colour = { r, g, b, a or 1 } end
 function R:SetAlpha(a) self.alpha = a end
 function R:SetText(t) if self.kind == "EditBox" then self.value = t; if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end return end; self.text = t or "" end
+function R:SetFocus() self.focus = true; if self.scripts.OnEditFocusGained then self.scripts.OnEditFocusGained(self) end end
+function R:ClearFocus() if self.focus then self.focus = nil; if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end end end
+function R:Type(t) self.value = t; self.scripts.OnTextChanged(self, true) end
+function box(text) for _, o in ipairs(all) do if o.kind == "EditBox" and o.shown and o.value == text and o.qty then return o end end error("no amount box shows " .. text) end
+function click(text) for _, o in ipairs(all) do if o.kind == "FontString" and o.text == text and o.parent.scripts.OnClick and o.parent.shown then return o.parent.scripts.OnClick(o.parent) end end error("nothing to click: " .. text) end
 function R:GetText() return self.value or "" end
 function R:SetFont(f, s, flags) assert(f:find("%.ttf$") and s and flags); self.font, self.size = f, s end
 function R:SetTextColor(r, g, b) assert(b); self.colour = { r, g, b } end
@@ -56,7 +61,7 @@ function R:SetVerticalScroll(v) self.off = v end function R:GetVerticalScroll() 
 function R:RegisterEvent(e) frames[e] = frames[e] or {}; frames[e][self] = true end
 function R:RegisterUnitEvent(e) self:RegisterEvent(e) end
 function R:SetEnabled() end
-for _, k in ipairs({ "SetTextureSliceMargins", "SetTextureSliceMode", "ClearTextureSlice", "SetTexCoord", "EnableMouse", "EnableMouseWheel", "SetFrameStrata", "SetToplevel", "SetClampedToScreen", "SetMovable", "RegisterForDrag", "SetAutoFocus", "ClearFocus", "SetSpacing", "SetFrameLevel" }) do R[k] = function() end end
+for _, k in ipairs({ "SetTextureSliceMargins", "SetTextureSliceMode", "ClearTextureSlice", "SetTexCoord", "EnableMouse", "EnableMouseWheel", "SetFrameStrata", "SetToplevel", "SetClampedToScreen", "SetMovable", "RegisterForDrag", "SetAutoFocus", "SetSpacing", "SetFrameLevel", "SetNumeric", "SetMaxLetters", "HighlightText" }) do R[k] = function() end end
 UIParent = new("Root", "UIParent"); UIParent.w, UIParent.h = 820, 580
 Minimap = new("Frame", "Minimap", UIParent); Minimap:SetSize(140, 140); Minimap.shown = false
 function CreateFrame(k, n, p) return new(k, n, p) end
@@ -94,5 +99,6 @@ function dump(file) local out = {}
     table.sort(regs, function(p, q) local x, y = ORDER[p.layer] or 3, ORDER[q.layer] or 3; if x ~= y then return x < y end if p.kind ~= q.kind then return p.kind == "Texture" end return p.i < q.i end)
     for _, r in ipairs(regs) do if r.shown then local x, y, w, h = r:Rect(); local c = r.solid or r.colour or { 1, 1, 1 }
       out[#out + 1] = ('{"k":"%s","x":%g,"y":%g,"w":%g,"h":%g,"a":%g,"c":[%g,%g,%g],"clip":%s,"file":"%s","solid":%s,"text":"%s","font":"%s","size":%g,"align":"%s","wrap":%s}'):format(r.kind, x, y, w, h, a * r.alpha * (c[4] or 1), c[1], c[2], c[3], clip or "null", esc(tostring(r.file or "")), r.solid and "true" or "false", esc(r.text or ""), esc(r.font or ""), r.size or 0, r.align or "LEFT", r.wrap and "true" or "false") end end
+    if f.kind == "EditBox" and f.qty then local x, y, w, h = f:Rect(); out[#out + 1] = ('{"k":"FontString","x":%g,"y":%g,"w":%g,"h":%g,"a":%g,"c":[%g,%g,%g],"clip":%s,"file":"","solid":false,"text":"%s","font":"%s","size":%g,"align":"CENTER","wrap":false}'):format(x, y + 5, w, h - 5, a, f.colour[1], f.colour[2], f.colour[3], clip or "null", f:GetText(), esc(f.font), f.size) end
     for _, k in ipairs(subs) do walk(k, a, clip) end end
   walk(AuctionTimingWindow, 1); local h = io.open(file, "w"); h:write("[" .. table.concat(out, ",\n") .. "]"); h:close() end

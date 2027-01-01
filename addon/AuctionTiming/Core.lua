@@ -96,19 +96,26 @@ function ns.Progress()
   if not plan then return end
   local p = ns.db.progress
   if not p or p.id ~= plan.id then p = { id = plan.id, bought = {}, made = {}, done = {} }; ns.db.progress = p end
+  p.want = p.want or {}
   return p
+end
+-- How many of a row to buy in all: the amount you typed in the shopping list, otherwise the plan's.
+function ns.Want(row) return ns.Progress().want[row.key] or row.n end
+function ns.SetLeft(row, n) -- n: how many more to buy; nil or 0 goes back to the plan's amount
+  local p = ns.Progress()
+  p.want[row.key] = n and n > 0 and (p.bought[row.key] or 0) + n or nil
 end
 function ns.LeftToBuy(row)
   local p = ns.Progress()
   if p.done["b" .. row.key] then return 0 end
-  return math.max(0, row.n - (p.bought[row.key] or 0))
+  return math.max(0, ns.Want(row) - (p.bought[row.key] or 0))
 end
 function ns.Bought(id, n)
   local p = ns.Progress()
   if not p then return end
   for _, row in ipairs(ns.data.plan.buy) do -- the same item can be due on two days: fill the first one first
     if row.id == id and n > 0 then
-      local take = math.min(n, math.max(0, row.n - (p.bought[row.key] or 0)))
+      local take = math.min(n, math.max(0, ns.Want(row) - (p.bought[row.key] or 0)))
       p.bought[row.key], n = (p.bought[row.key] or 0) + take, n - take
     end
   end
