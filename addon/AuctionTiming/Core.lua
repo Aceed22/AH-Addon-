@@ -3,7 +3,7 @@ local ADDON, ns = ...
 ns.DEFAULTS = {
   tooltips = true, tipDays = true, tipPrices = true, tipCraft = true, tipOwned = true,
   scanBags = true, trackProfit = true, openAtAuction = true, cooldownChat = true, cooldownSound = false,
-  loginSummary = true, auctionCheck = true, minimap = true,
+  loginSummary = true, auctionCheck = true, readFavor = true, minimap = true,
 }
 ns.data = { items = {}, recipes = {}, best = {}, watch = {} }
 
@@ -159,7 +159,7 @@ f:SetScript("OnEvent", function(_, event, arg)
     local db = type(AuctionTimingDB) == "table" and AuctionTimingDB or {}
     AuctionTimingDB, ns.db = db, db
     db.v = 1
-    for _, k in ipairs({ "settings", "chars", "sales", "buys", "seen", "crafted", "scan", "craftInfo", "expired", "deposit", "vendor" }) do db[k] = db[k] or {} end
+    for _, k in ipairs({ "settings", "chars", "sales", "buys", "seen", "crafted", "scan", "craftInfo", "expired", "deposit", "vendor", "favor" }) do db[k] = db[k] or {} end
     for k, v in pairs(ns.DEFAULTS) do if db.settings[k] == nil then db.settings[k] = v end end
     if type(AuctionTimingData) == "table" and AuctionTimingData.v == 1 then ns.data = AuctionTimingData end
   elseif event == "PLAYER_LOGIN" then

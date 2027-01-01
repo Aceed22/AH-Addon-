@@ -107,6 +107,11 @@ function ns.ScanCooldowns()
   ns.Changed()
 end
 local told = {}
+local function merchantItem(i)
+  if GetMerchantItemID then return GetMerchantItemID(i) end
+  local link = GetMerchantItemLink(i)
+  return link and tonumber(link:match("item:(%d+)"))
+end
 local function announce()
   if ns.On("cooldownChat") or ns.On("cooldownSound") then
     for key, c in pairs(ns.db.chars) do
@@ -263,10 +268,67 @@ function ns.Profit(since)
   return rows, sum
 end
 
+-- Merchant's Favor vendors ------------------------------------------------
+-- Opening one saves which recipes it sells and for how much. Those prices replace the list that comes with the app.
+local FAVOR = 3402
+local told = {}
+local function merchantItem(i)
+  if GetMerchantItemID then return GetMerchantItemID(i) end
+  local link = GetMerchantItemLink(i)
+  return link and tonumber(link:match("item:(%d+)"))
+end
+function ns.ReadFavor()
+  if not ns.char or not ns.On("readFavor") or not GetMerchantItemCostInfo then return end
+  local who, count = UnitName("npc"), GetMerchantNumItems() or 0
+  if not who or secret(who) or count == 0 then return end
+  local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(FAVOR)
+  local favor, r, g, n, whole = info and info.name or "Merchant's Favor", {}, {}, 0, true
+  for i = 1, count do
+    local id, price, other = merchantItem(i), nil, false
+    for k = 1, GetMerchantItemCostInfo(i) or 0 do
+      local _, amount, link, currency = GetMerchantItemCostItem(i, k)
+      if currency == favor or link and link:find("currency:" .. FAVOR, 1, true) then price = amount else other = true end
+    end
+    if not id then whole = false -- still loading
+    elseif price and price > 0 and not other and select(6, C_Item.GetItemInfoInstant(id)) == 9 then
+      local item = C_MerchantFrame.GetItemInfo(i)
+      r[id], n = price, n + 1
+      if item and (item.price or 0) > 0 then g[id] = item.price end
+    end
+  end
+  if n == 0 then return end
+  -- The window can be filtered. Then only some of the recipes show, so keep what was saved about the others.
+  if GetMerchantFilter and GetMerchantFilter() ~= (LE_LOOT_FILTER_ALL or 1) then whole = false end
+  local old, new = ns.db.favor[who], 0
+  for id, p in pairs(r) do if not old or old.r[id] ~= p or (old.g or {})[id] ~= g[id] then new = new + 1 end end
+  if old and whole then for id in pairs(old.r) do if not r[id] then new = new + 1 end end end
+  if old and not whole then
+    for id, p in pairs(old.r) do if not r[id] then r[id], g[id] = p, old.g and old.g[id] end end
+    whole = old.all
+  end
+  ns.db.favor[who] = { r = r, g = g, t = time(), f = ns.char.faction, all = whole or nil }
+  if new > 0 then ns.Print(("Saved what %s charges for %d recipe%s. Press Sync to update the app."):format(who, n, n == 1 and "" or "s"))
+  elseif not told[who] then ns.Print("Recipe prices from " .. who .. " are up to date.") end
+  told[who] = true
+  ns.Changed()
+end
+-- What a listed recipe costs at its vendor: Favor, copper on top. False when the vendor no longer sells it, nil when you haven't looked.
+function ns.FavorPrice(o)
+  local gone
+  for who, s in pairs(ns.db.favor) do
+    if s.f == ns.char.faction then
+      if s.r[o.i] then return s.r[o.i], s.g and s.g[o.i], who end
+      if s.all and who:gsub("’", "'") == (o.w or ""):gsub("’", "'") then gone = true end
+    end
+  end
+  if gone then return false end
+end
+
 -- events ------------------------------------------------------------------
 local function later(fn, wait) local on; return function() if on then return end; on = true; C_Timer.After(wait, function() on = nil; fn() end) end end
 local tools = later(function() ns.ScanCooldowns() end, 1)
 local recipes, bags, mail = later(function() ns.ScanRecipes() end, 1), later(scanBags, 0.5), later(readMail, 0.3)
+local favor = later(function() ns.ReadFavor() end, 0.3)
 local f = CreateFrame("Frame")
 local H = {
   TRADE_SKILL_SHOW = recipes, TRADE_SKILL_LIST_UPDATE = recipes, NEW_RECIPE_LEARNED = recipes,
@@ -274,6 +336,7 @@ local H = {
   BANKFRAME_OPENED = function() bankOpen = true; bags() end,
   BANKFRAME_CLOSED = function() bankOpen = nil end,
   MAIL_SHOW = mail, MAIL_INBOX_UPDATE = mail,
+  MERCHANT_SHOW = favor, MERCHANT_UPDATE = favor, MERCHANT_FILTER_ITEM_UPDATE = favor,
   PLAYER_LOGOUT = saveScan,
   AUCTION_HOUSE_SHOW = function() ns.atAuction = true; if ns.AuctionOpened then ns.AuctionOpened() end end,
   AUCTION_HOUSE_CLOSED = function() ns.atAuction, pending = nil, nil; if ns.AuctionClosed then ns.AuctionClosed() end end,
