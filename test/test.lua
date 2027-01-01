@@ -7,10 +7,10 @@ local ns = load_addon(DIR)
 local function app() return { v = 1, made = NOW - 1800, house = "Alliance", zone = "Melbourne time", cut = .05,
   items = { [13468] = { n = "Black Lotus", p = 71000, b = "Sat 9 AM", s = "Thu 6 PM", lo = 70000, hi = 82000 }, [13463] = { n = "Dreamfoil", p = 3281 }, [13511] = { n = "Flask of Distilled Wisdom", p = 157000, b = "Sunday around 11 PM", s = "Thursday around 6 PM", lo = 165300, hi = 181600 }, [12360] = { n = "Arcanite Bar", p = 246300 }, [12359] = { n = "Thorium Bar", p = 2200 }, [12363] = { n = "Arcane Crystal", p = 144900 }, [765] = { n = "Silverleaf", p = 100 } },
   recipes = { [17187] = { p = 12360, q = 1, r = { 12359, 1, 12363, 1 }, c = 47, n = "Transmute: Arcanite", f = "alchemy" }, [17635] = { p = 13511, q = 1, r = { 13463, 20, 13468, 1 }, n = "Flask of Distilled Wisdom", f = "alchemy" } },
-  best = { { s = 17187, p = 85000, n = 6, b = "Saturday", t = "any day" }, { s = 17635, p = 15000, n = 10, b = "Sunday", t = "Thursday" } }, watch = { 13511, 12360 },
+  best = { { s = 17187, p = 85000, n = 6, b = "Saturday", t = "any day" }, { s = 17635, p = 15000, n = 10, v = 98.4, b = "Sunday", t = "Thursday" } }, watch = { 13511, 12360 },
   plan = { id = "p1", title = "Buy and craft with 500g", type = "craft", made = NOW - 3600, spend = 4990000, profit = 1550000, where = "On Alliance",
     buy = { { key = "1", id = 13468, n = 10, max = 72700, when = "Sat, Jan 2, 6 PM to 11 PM", from = NOW - 5, own = 2 }, { key = "2", id = 13463, n = 200, max = 3300, when = "Sun, Jan 3, 6 PM to 11 PM", from = NOW + 86400 }, { key = "3", id = 13468, n = 5, max = 74000, when = "Sun, Jan 3, 6 PM to 11 PM", from = NOW + 86400 } },
-    craft = { { id = 13511, n = 10, who = "Brewina" }, { id = 12360, n = 6, who = "Brewina 3, Leafalt 3" } }, sell = { { id = 13511, n = 10, price = 181600, when = "Thu, Jan 7, 6 PM to 11 PM", from = NOW + 5 * 86400 } } } } end
+    craft = { { id = 13511, n = 10, who = "Brewina" }, { id = 12360, n = 6, who = "Brewina 3, Leafalt 3" } }, sell = { { id = 13511, n = 10, price = 181600, v = 98.4, when = "Thu, Jan 7, 6 PM to 11 PM", from = NOW + 5 * 86400 } } } } end
 AuctionTimingData = app()
 AuctionTimingDB = { chars = { ["Leafalt-Realm12"] = { name = "Leafalt", realm = "Realm 12", faction = "Alliance", class = "DRUID", level = 60, cd = { [17187] = NOW - 100 }, profs = { alchemy = { n = 1, recipes = { [17187] = true } } }, bags = { [13468] = 3 } } } }
 bags = { [0] = { { 13468, 2 }, { 765, 20 } }, [6] = { { 13468, 4 } } }

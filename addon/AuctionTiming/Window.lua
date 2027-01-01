@@ -10,6 +10,8 @@ local function classColour(c)
   return k and ("|cff%02x%02x%02x%s|r"):format(k.r * 255, k.g * 255, k.b * 255, c.name) or c.name
 end
 local function num(n) return BreakUpLargeNumbers(math.floor(n + .5)) end
+-- v: how many sell a day; 0 means the app has no sales figures for that auction house
+local function sold(v) return not v and "" or v == 0 and " · sales there aren’t known" or " · about " .. (v < 10 and ("%.1f"):format(v):gsub("%.0$", "") or num(v)) .. " sold a day" end
 local function toggleDone(key) return function() local p = ns.Progress(); p.done[key] = not p.done[key] or nil; ns.Changed() end end
 local function noData()
   if ns.data.made then return end
@@ -42,7 +44,7 @@ PAGES.plan = { "My plan", "Interface\\Icons\\INV_Misc_Note_01", function()
   end
   list:Head((plan.craft and #plan.craft > 0 and "3" or "2") .. ". Sell", plan.where)
   for _, r in ipairs(plan.sell) do
-    list:Row({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = r.when, a = ns.Money(r.price), b = "each", done = p.done["s" .. r.id], onCheck = toggleDone("s" .. r.id) })
+    list:Row({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = r.when .. sold(r.v), a = ns.Money(r.price), b = "each", done = p.done["s" .. r.id], onCheck = toggleDone("s" .. r.id) })
   end
 end }
 
@@ -101,13 +103,13 @@ PAGES.craft = { "Best crafts", "Interface\\Icons\\Trade_Alchemy", function()
       if (not onlyMe or mine) then
         local s = {}; for i, c in ipairs(who) do s[i] = classColour(c) end
         rows[#rows + 1] = { item = r.p, title = ns.Name(r.p), sub = (#s > 0 and table.concat(s, ", ") .. " · " or "") .. "buy materials " .. b.b .. ", sell " .. b.t, a = ns.Money(b.p * b.n) .. " profit", b = ns.Money(b.p) .. " each, if you make " .. num(b.n), aColour = C.good,
-          more = now and ("If you buy and sell today instead: %s %s each"):format(ns.Money(math.abs(now)), now < 0 and "loss" or "profit") }
+          more = now and ("If you buy and sell today instead: %s %s each"):format(ns.Money(math.abs(now)), now < 0 and "loss" or "profit") .. sold(b.v) or nil }
       end
     end
   end
   list:Row({ icon = ns.PROFESSION_ICON.alchemy, title = onlyMe and "Showing what " .. ns.char.name .. " can make" or "Showing crafts for all your characters", sub = "Click to switch", onClick = function() onlyMe = not onlyMe; ns.Changed() end })
   list:Head("Most profit this week", "Total for the batch, after the auction cut")
-  if #rows > 0 then list:Note("Profit is what you’d make by buying and selling on the days shown. The amount to make is about as many as should sell without pushing the price down, or a week of cooldowns.") end
+  if #rows > 0 then list:Note("Profit is what you’d make by buying and selling on the days shown. The amount to make is about what you can count on selling in one day, or a week of cooldowns if that is fewer.") end
   for _, r in ipairs(rows) do list:Row(r) end
   if #rows == 0 then list:Note("Nothing to show. Open each profession window once so the addon can save your recipes, press Sync, and give the app a moment to work out your crafts.") end
 end }

@@ -40,7 +40,7 @@ function usePlan(q,ty,title){const own=new Map(),buy=[];let k=0;
   const saved=buy.reduce((t,b)=>t+b.own*b.max,0);
   myPlan={id:String(Date.now()),title,type:ty,made:Math.floor(Date.now()/1000),house:S.region+M.house,spend:Math.round(q.cost-saved),profit:Math.round(q.profit),where:ty==='neutral'||ty==='ncraft'?'Neutral auction house':'On '+facName(),
     buy:buy.filter(b=>b.n>0),craft:q.out[0].P?q.out.map(c=>({id:c.x.id,n:c.n,who:crewText(c)})):[],
-    sell:[...q.out].sort((a,b)=>a.sd-b.sd).map(c=>({id:c.x.id,n:c.n,price:Math.round(c.sale),when:c.sany?'Any day, once you have them':span(c.sd),from:c.sd}))};
+    sell:[...q.out].sort((a,b)=>a.sd-b.sd).map(c=>({id:c.x.id,n:c.n,price:Math.round(c.sale),v:c.vol.guess?0:Math.max(.1,+c.vol.day.toFixed(1)),when:c.sany?'Any day, once you have them':span(c.sd),from:c.sd}))};
   save('myplan',myPlan);return push(1)}
 const crewText=c=>{const l=c.P?.crew||who(c.P?.r);return !l.length?'':c.P.cool?share(c.n,c.step,l,c.P.r,c.P.cool):names(l).replace(' and ',' or ')};
 // Materials for a craft plan, grouped by the day to buy them.
@@ -58,7 +58,7 @@ async function exportData(){
     const h=M.hours.get(x.id),a=h&&bestTime(nextDay(F.t.buy),h,'buy'),b=h&&bestTime(nextDay(F.t.sell),h,'sell');
     o.b=a?a.txt:wn(F.t.buy);o.s=b?b.txt:wn(F.t.sell);o.lo=Math.round(F.cost);o.hi=Math.round(F.sale)}
   for(const r of RC.recipes)if(r.product&&r.spell&&M.it.has(r.product))recipes[r.spell]={p:r.product,q:r.qty,r:r.reagents.flat(),n:r.name,f:r.profession,...(COOL[r.name]?{c:COOL[r.name]}:{})};
-  const best=ranked(false).filter(P=>!hiddenCraft(P)&&P.profit>0&&P.r.spell).sort((a,b)=>b.profit*b.n-a.profit*a.n).slice(0,40).map(P=>({s:P.r.spell,p:Math.round(P.profit),n:P.n,b:P.mt&&P.mt.level!=='weak'?wn(P.mt.buy):'any day',t:P.pt&&P.pt.level!=='weak'?wn(P.pt.sell):'any day'}));
+  const best=ranked(false).filter(P=>!hiddenCraft(P)&&P.profit>0&&P.r.spell).sort((a,b)=>b.profit*b.n-a.profit*a.n).slice(0,40).map(P=>({s:P.r.spell,p:Math.round(P.profit),n:P.n,...(P.vol.guess?{}:{v:Math.max(.1,+P.vol.day.toFixed(1))}),b:P.mt&&P.mt.level!=='weak'?wn(P.mt.buy):'any day',t:P.pt&&P.pt.level!=='weak'?wn(P.pt.sell):'any day'}));
   return D.write({v:1,made:M.ts,house:S.faction==='neutral'?'Neutral':facName(),zone:zname(),cut:M.cut,items,recipes,best,learn:learnOut(),watch,...(myPlan&&myPlan.house===S.region+M.house?{plan:myPlan}:{})})}
 
 // Profit from the auction mail the addon read.
