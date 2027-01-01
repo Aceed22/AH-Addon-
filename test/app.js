@@ -10,7 +10,7 @@ function save(R){const now=Math.floor(Date.now()/1000),sp=n=>R.find(r=>r.name===
 (async()=>{fs.mkdirSync(W,{recursive:true});let R=null;try{const r=await fetch(API);if(r.ok)R=(await r.json()).recipes}catch{}if(R)save(R);
   const px=process.env.HTTPS_PROXY?['--proxy-server='+process.env.HTTPS_PROXY]:[],lin=process.platform==='linux'?['--no-sandbox']:[];
   const a=await _electron.launch({executablePath:exe||require('electron'),args:[...(exe?[]:[path.join(__dirname,'..')]),...lin,...px],env:{...process.env,AT_DATA:path.join(T,'data'),AT_ROOT:WOW}}),errs=[];
-  const p=await a.firstWindow();p.on('pageerror',e=>errs.push(e.message));assert.equal(await p.innerText('h1'),'Auction house timing');
+  const p=await a.firstWindow();p.on('pageerror',e=>errs.push(e.message));assert.equal(await p.innerText('h1'),'Auction house timing');await p.waitForLoadState('domcontentloaded');assert.deepEqual(await p.evaluate(()=>[S.region,S.set,S.faction]),['us','A','alliance'],'default auction house');
   const st=await p.evaluate(()=>desktop.state());assert(st.root.endsWith('_forever_'),'finds the game folder');assert.equal(st.addon,null);assert(st.latest,'addon is packed with the app');
   if(!R){console.log('Price service not reachable from here: checked start-up only');await a.close();return}
   await p.waitForSelector('#w',{timeout:60000});await p.click('[data-t=chars]');await p.click('#ai');await p.waitForFunction(()=>/Installed\./.test(document.getElementById('am').textContent));assert(fs.existsSync(path.join(AD,'media','Title.ttf')),'addon files copied');

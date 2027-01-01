@@ -47,7 +47,10 @@ function bestTime(ts,h,k){if(ts==null||!h||h.level==='weak')return null;const l=
   top=(a)=>a.reduce((x,y)=>(h.e[lh(y)]-h.e[lh(x)])*sg<0?y:x),t=top(l),ideal=h[k],cost=(h.e[lh(t)]-h.e[ideal])*sg;
   return {t,txt:`${wday(t,'long')} around ${hr(lh(t))}`,ideal,missed:play.on&&lh(t)!==ideal&&cost>.004?cost:0}}
 const hr=h=>new Date(2000,0,1,h).toLocaleTimeString('en-US',{hour:'numeric'});
-const S={region:/^Europe|^Africa/.test(Intl.DateTimeFormat().resolvedOptions().timeZone)?'eu':'us',set:'B',faction:'alliance',item:13511,tab:'item',...load('settings',{})};
+// US PvP Alliance is the default. Copies that saved the old default, US PvE, move over once, with their price alerts.
+const DEFAULT_AH={region:'us',set:'A',faction:'alliance'};
+if(!load('home',0)){const s=load('settings',null),a=load('alerts',{});if(s)save('settings',{...s,...DEFAULT_AH});if(a.us111&&!a.us110)save('alerts',{...a,us110:a.us111});save('home',1)}
+const S={...DEFAULT_AH,item:13511,tab:'item',...load('settings',{})};
 let watch=load('watch',[13511,12360]),crafts=load('crafts',{13511:{on:true,n:10,r:0,make:[],own:{}},12360:{on:true,n:3,r:0,make:[],own:{}}}),notes=load('notes',[]),rk=load('rank',{gold:'',g:'',now:false,sort:'rate'}),flips=load('flips',{}),neut=load('neutral',{}),ck=load('bestcraft',{p:['alchemy'],sort:'total',hide:[]}),alerts=load('alerts',{}),routes=load('routes',{}),gp=load('plan',{gold:'',type:'hold',k:5}),fired={};
 let M=null,RC=null,tick=0;
 const get=async p=>{const r=await fetch(API+p);if(!r.ok)throw Error(r.status===429?'The price service asked us to slow down. Try again in a minute.':'The price service answered with error '+r.status+'.');return r.json()};
@@ -419,7 +422,7 @@ function viewWatch(){
   $('p-watch').insertAdjacentHTML('beforeend',`<section>${D?'<h3>Bring your setup from the browser version</h3><p>In the browser version, press “Save my setup” on this page. Then load that file here.</p>':'<h3>Move your setup to a new copy</h3><p>Your watchlist, alerts and choices stay in this browser. Most browsers keep them when you open an updated copy. If yours doesn’t, save them here first and load them in the new one.</p>'}<button class="btn" id="bk">Save my setup</button> <label class="btn fl">Load my setup<input type="file" id="bl" accept=".json"></label> <span id="bm" role="status"></span></section>`);
   $('bk').onclick=()=>{const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith('ahw.')&&!k.startsWith('ahw.h.'))o[k]=localStorage.getItem(k)}
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(o)],{type:'application/json'}));a.download='auction-timing-setup.json';a.click();$('bm').textContent='Saved to your downloads.'};
-  $('bl').onchange=async e=>{try{const o=JSON.parse(await e.target.files[0].text()),ks=Object.keys(o).filter(k=>k.startsWith('ahw.')&&typeof o[k]==='string');if(!ks.length)throw 0;ks.forEach(k=>{JSON.parse(o[k]);localStorage.setItem(k,o[k])});location.reload()}catch{$('bm').textContent='That file isn’t a saved setup.'}};
+  $('bl').onchange=async e=>{try{const o=JSON.parse(await e.target.files[0].text()),ks=Object.keys(o).filter(k=>k.startsWith('ahw.')&&typeof o[k]==='string');if(!ks.length)throw 0;if(!o['ahw.home'])localStorage.removeItem('ahw.home');ks.forEach(k=>{JSON.parse(o[k]);localStorage.setItem(k,o[k])});location.reload()}catch{$('bm').textContent='That file isn’t a saved setup.'}};
   $('p-watch').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{watch=watch.filter(i=>i!==+b.dataset.rm);save('watch',watch);render()});
   watch.filter(i=>M.it.has(i)).slice(0,30).forEach(i=>hoursOf(i).catch(()=>{}))}
 
