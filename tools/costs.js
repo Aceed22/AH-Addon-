@@ -13,7 +13,7 @@ const json=s=>{try{return JSON.parse(s)}catch{}},esc={'&#x27;':"'",'&#39;':"'",'
   // The feed names only the cheapest way to get a recipe in each house, so look in all of them to find vendor prices that auctions undercut.
   for(const r of['us','eu'])for(const s of['A','B','D','E'])for(const f of['alliance','horde','neutral'])
     for(const x of JSON.parse(await get(`c-${r}-${s}-${f}.json`,`/api/forever/crafting?region=${r}&set=${s}&faction=${f}`,json)).rows)if(x.rc>0&&/^(vendor|trainer|ah|ah-usual)$/.test(x.rk))(cost[x.s]??={})[x.rk]=x.rc;
-  const old=classic?JSON.parse(fs.readFileSync(classic)).filter(i=>i.source?.category==='Vendor'):[],side=new Map(old.map(i=>[i.itemId,i.source]));
+  const all=classic?JSON.parse(fs.readFileSync(classic)):[],old=all.filter(i=>i.source?.category==='Vendor'),boss=new Set(['Black Dragon Whelp','Bloodsail Raider','Devilsaur','Ice Thistle Yeti','Kurzen Commando',...all.filter(i=>i.source?.category==='Boss Drop').map(i=>i.source.name)]),side=new Map(old.map(i=>[i.itemId,i.source]));
   const out={},need={};
   for(const r of recipes){const c=cost[r.spell];if(!c||!r.product)continue;
     if(c.trainer)out[r.spell]={t:c.trainer};
@@ -24,7 +24,7 @@ const json=s=>{try{return JSON.parse(s)}catch{}},esc={'&#x27;':"'",'&#39;':"'",'
     if(!c.vendor)continue;
     const who=new Set(),sides=new Set();
     for(const id of r.taught_by){const s=(await get('pg/'+id,'/forever/item/'+id)).replace(/\n/g,' ').split('Where to get it')[1]?.split('</dd>')[0]||'';
-      for(const m of s.matchAll(/<li>Dropped by (.*?)<\/li>/g)){const n=m[1].replace(/<[^>]+>/g,'').replace(/&[#\w]+;/g,k=>esc[k]||k);if(n!=='a creature')who.add(n.replace(/^\[.*?\]\s*/,''))}
+      for(const m of s.matchAll(/<li>Dropped by (.*?)<\/li>/g)){const n=m[1].replace(/<[^>]+>/g,'').replace(/&[#\w]+;/g,k=>esc[k]||k);if(n!=='a creature'&&!boss.has(n))who.add(n.replace(/^\[.*?\]\s*/,''))}
       sides.add(side.get(id)?.faction||'')}
     const f=sides.size===1?[...sides][0]:'';
     out[r.spell]={...out[r.spell],v:c.vendor,...(who.size&&who.size<4?{w:[...who].join(' or ')}:{}),...(f==='Alliance'||f==='Horde'?{f}:{})}}
