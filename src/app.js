@@ -51,7 +51,7 @@ const hr=h=>new Date(2000,0,1,h).toLocaleTimeString('en-US',{hour:'numeric'});
 const DEFAULT_AH={region:'us',set:'A',faction:'alliance'};
 if(!load('home',0)){const s=load('settings',null),a=load('alerts',{});if(s)save('settings',{...s,...DEFAULT_AH});if(a.us111&&!a.us110)save('alerts',{...a,us110:a.us111});save('home',1)}
 const S={...DEFAULT_AH,item:13511,tab:'item',...load('settings',{})};
-let watch=load('watch',[13511,12360]),crafts=load('crafts',{13511:{on:true,n:10,r:0,make:[],own:{}},12360:{on:true,n:3,r:0,make:[],own:{}}}),notes=load('notes',[]),rk=load('rank',{gold:'',g:'',now:false,sort:'rate'}),flips=load('flips',{}),neut=load('neutral',{}),ck=load('bestcraft',{p:['alchemy'],sort:'total',hide:[]}),alerts=load('alerts',{}),routes=load('routes',{}),gp=load('plan',{gold:'',type:'hold',k:5}),fired={};
+let watch=load('watch',[13511,12360]),crafts=load('crafts',{13511:{on:true,n:10,r:0,make:[],own:{}},12360:{on:true,n:3,r:0,make:[],own:{}}}),notes=load('notes',[]),rk=load('rank',{gold:'',g:'',now:false,sort:'rate'}),flips=load('flips',{}),neut=load('neutral',{}),ck=load('bestcraft',{p:['alchemy'],sort:'total',hide:[]}),alerts=load('alerts',{}),routes=load('routes',{}),gp={auto:true,...load('plan',{gold:'',type:'hold',k:5})},fired={};
 let M=null,RC=null,tick=0;
 const get=async p=>{const r=await fetch(API+p);if(!r.ok)throw Error(r.status===429?'The price service asked us to slow down. Try again in a minute.':'The price service answered with error '+r.status+'.');return r.json()};
 
@@ -504,34 +504,47 @@ function neutralCands(all){
     const wins=R.past.filter(p=>p.r>0).length;if(wins/R.past.length<.6)continue;
     const vol=volume(x,null,N);out.push({x,R,vol,cost:R.cost,sale:R.sale,cut:R.cut,cap:Math.min(x.qty*.3,vol.n),conf:wins/R.past.length,wins,of:R.past.length,wk:R.weekly,bd:R.bd,any:!R.sa,sd:R.sd,sany:!R.sb,hs:0})}
   return M.ncand=out}
-// Spread the gold: no item takes more than its share, more than the market can take, or materials another craft already used.
+// Spread the gold over k items, or fewer if not enough qualify: no item takes more than its share, more than the market can take, or materials another craft already used.
 function allocate(cands,gold,k){
   const used={},share=gold/k,rate=c=>c.sale*(1-c.cut)/c.cost-1,pot=c=>Math.min(c.cap*c.cost,share)*rate(c)*c.conf;
   const lim=c=>{let n=c.cap;if(c.P)for(const m of c.P.mats)if(m.own==null)n=Math.min(n,(m.stock*.3-(used[m.id]||0))/m.q);return n};
   const take=(c,n)=>{const st=c.step||1;n=Math.floor(n/st+1e-9)*st;if(n<=0)return 0;c.n=(c.n||0)+n;if(c.P)for(const m of c.P.mats)used[m.id]=(used[m.id]||0)+m.q*n;return n*c.cost};
   const a=cands.map(c=>({...c,n:0})).sort((p,q)=>pot(q)-pot(p)),out=[];let left=gold;
-  for(const c of a){if(out.length>=Math.max(12,k))break;const want=Math.min(lim(c),Math.min(share,left)/c.cost),st=c.step||1;if(Math.floor(want/st+1e-9)*st*c.cost<Math.min(gold*.01,5e4))continue; // too small to bother with
+  for(const c of a){if(out.length>=k)break;const want=Math.min(lim(c),Math.min(share,left)/c.cost),st=c.step||1;if(Math.floor(want/st+1e-9)*st*c.cost<Math.min(gold*.01,share*.25,5e4))continue; // too small to bother with
     const s=take(c,want);if(s){left-=s;out.push(c)}}
   for(const c of out){if(left<gold*.01)break;const room=Math.max(0,Math.min(gold*.5-c.n*c.cost,left));left-=take(c,Math.min(lim(c)-(c.P?0:c.n),c.cap-c.n,room/c.cost))}
   // A long cooldown has to run its course before the last one can be sold.
   for(const c of out)if(c.P?.cool>=20){const l=c.P.crew||[],done=doneAt(c.bd,Math.ceil(c.n/c.step/Math.max(1,l.length)),c.P.cool,l,c.P.r);c.done=done;c.sd=c.sany?done:nextDay(c.P.pt.sell,done)}
   const cost=out.reduce((t,c)=>t+c.n*c.cost,0),gross=out.reduce((t,c)=>t+c.n*c.sale,0),cut=out.reduce((t,c)=>t+c.n*c.sale*c.cut,0);
-  return {out,cost,gross,cut,profit:gross-cut-cost,left:gold-cost}}
+  return {out,cost,gross,cut,profit:gross-cut-cost,left:gold-cost,k,gold,cands}}
+// What to say when a plan has fewer items than asked for, or leaves gold over.
+const KMAX=50,clampK=v=>Math.min(KMAX,Math.max(1,Math.round(+v)||5)),items=n=>`${n} item${n===1?'':'s'}`;
+// Let the app decide: the fewest items that make at least 90% of the best profit it can find. At least 3, so one bad pick can’t sink the plan, and at most 12.
+function autoPlan(cands,g){const l=[];for(let k=1;k<=12;k++){const q=allocate(cands,g,k);if(q.out.length<k&&l.length)break;l.push(q)}
+  const top=Math.max(...l.map(q=>q.profit)),ok=l.filter(q=>q.profit>=top*.9),q=ok.find(q=>q.k>=3)||ok.at(-1)||l[0];q.auto=l.at(-1).out.length>q.out.length;return q}
+const spread=(cands,g)=>gp.auto?autoPlan(cands,g):allocate(cands,g,clampK(gp.k));
+function spreadNote(q){const n=q.out.length,o=[],big=q.left>q.gold*.05;
+  if(gp.auto)return `The app chose ${items(n)}${q.auto?', because more would add little profit':''}. ${big?'Buying more would leave you with some that may not sell, so keep the rest.':'Nearly all of your gold is used.'}`;
+  if(n<q.k)o.push(`You asked for ${items(q.k)}, but only ${n} ${n===1?'is':'are'} worth including with this much gold.`);
+  if(big){let m=null;if(n>=q.k)for(let k=q.k+1;k<=KMAX;k++){const t=allocate(q.cands,q.gold,k);if(t.out.length<k)break;if(t.left<=q.gold*.05){m=t;break}}
+    o.push(n===1?'Buying more of it would leave you with some that may not sell.':'Buying more of these would leave you with some that may not sell.');
+    o.push(m&&m.profit>q.profit?`Spreading over ${items(m.k)} would use nearly all of your gold, for about ${gold(m.profit)} profit.`:'Keep the rest.')}
+  else if(n>=q.k)o.push('Nearly all of it is used.');
+  return o.join(' ')}
 const PT={hold:['Buy and hold','Buy on the cheap day, resell on the dear day.'],craft:['Buy and craft','Buy materials, craft, and sell what you made.'],neutral:['Buy and sell at neutral','Buy on your faction’s auction house, sell at the neutral one.'],ncraft:['Craft and sell at neutral','Buy materials on your faction’s auction house, craft, and sell at the neutral one.']};
 function viewPlan(){
   const el=$('p-plan'),m=M,profs=[...new Set(RC.recipes.filter(q=>q.product).map(q=>q.profession))].filter(p=>!['fishing','herbalism','skinning'].includes(p)).sort();
-  el.innerHTML=`<h2>Generate a plan</h2><p>Type the gold you want to spend. The tool splits it over commonly traded items and gives you a shopping list, with when to buy and when to sell.</p>
-  <form id="pf" onsubmit="return false"><label>Gold to spend <input id="pg" type="number" min="1" max="9999999" placeholder="500" value="${esc(gp.gold)}"></label><label>Spread over <select id="pk"><option value="3">About 3 items</option><option value="5">About 5 items</option><option value="8">About 8 items</option></select></label><button class="btn" id="pb">Generate plan</button></form><div id="pc"></div><div id="po"></div>`;
-  $('pk').value=gp.k;
+  el.innerHTML=`<h2>Generate a plan</h2><p>Type the gold you want to spend. The tool splits it over the number of commonly traded items you choose and gives you a shopping list, with when to buy and when to sell.</p>
+  <form id="pf" onsubmit="return false"><label>Gold to spend <input id="pg" type="number" min="1" max="9999999" placeholder="500" value="${esc(gp.gold)}"></label><label>Number of items <input id="pk" type="number" min="1" max="${KMAX}" step="1" placeholder="auto" value="${gp.auto?'':clampK(gp.k)}"></label><label class="chk"><input type="checkbox" id="pa" ${gp.auto?'checked':''}> Let the app decide</label><button class="btn" id="pb">Generate plan</button></form><div id="pc"></div><div id="po"></div>`;
   const NE=k=>k==='neutral'||k==='ncraft',CR=k=>k==='craft'||k==='ncraft';
   let P={};const show=()=>{save('plan',gp);if(M!==m||!$('pc'))return;
-    $('pc').innerHTML=`<div class="cards" role="radiogroup" aria-label="Plan type">${Object.entries(PT).map(([k,[t,d]])=>{const q=P[k];return `<button role="radio" aria-checked="${gp.type===k}" data-pt="${k}"><b>${t}</b><strong>${q===undefined?'…':q&&q.out.length?gold(q.profit):'–'}</strong><small>${q===undefined?'Working it out':q===null?'Couldn’t load neutral prices':!q.out.length?(NE(k)&&!m.nhouse?'Pick Alliance or Horde at the top':'Nothing worth buying now'):`profit${NE(k)?' if it all sells':''}, ${pct(q.profit/q.cost)} on ${gold(q.cost)}`}</small><small>${d}</small></button>`}).join('')}</div>`;
+    $('pc').innerHTML=`<div class="cards" role="radiogroup" aria-label="Plan type">${Object.entries(PT).map(([k,[t,d]])=>{const q=P[k];return `<button role="radio" aria-checked="${gp.type===k}" data-pt="${k}"><b>${t}</b><strong>${q===undefined?'…':q&&q.out.length?gold(q.profit):'–'}</strong><small>${q===undefined?'Working it out':q===null?'Couldn’t load neutral prices':!q.out.length?(NE(k)&&!m.nhouse?'Pick Alliance or Horde at the top':'Nothing worth buying now'):`profit from ${items(q.out.length)}, ${pct(q.profit/q.cost)} on ${gold(q.cost)}${NE(k)?', if it all sells':''}`}</small><small>${d}</small></button>`}).join('')}</div>`;
     $('pc').querySelectorAll('[data-pt]').forEach(b=>b.onclick=()=>{gp.type=b.dataset.pt;show();$('pc').querySelector(`[data-pt=${gp.type}]`).focus()});
     detail(P[gp.type])};
   const win=(c,k)=>{const any=k==='buy'?c.any:c.sany,ts=k==='buy'?c.bd:c.sd;return any?(k==='buy'?'Any day, from now':c.P||c.R?'Any day, once you have them':'Any day'):`<span ${(k==='buy'?c.hs||c.R:c.hs)?`data-h="${c.x.id}" data-k="${k}" data-ts="${ts}"`:''}>${span(ts)}</span>`};
   const detail=q=>{const o=$('po'),ty=gp.type,cr=CR(ty),ne=NE(ty);if(q===undefined){o.innerHTML='<p>Working it out…</p>';return}
     const pro=cr&&scoped()?crewPick():cr?`<fieldset class="pf"><legend>Your professions</legend>${profs.map(p=>`<label class="chk"><input type="checkbox" data-pp="${p}" ${ck.p.includes(p)?'checked':''}> ${esc(RC.professions[p])}</label>`).join('')}</fieldset>`:'';
-    const bind=()=>o.querySelectorAll('[data-pp]').forEach(i=>i.onchange=()=>{ck.p=[...o.querySelectorAll('[data-pp]:checked')].map(j=>j.dataset.pp);save('bestcraft',ck);P.craft=allocate(craftCands(),+gp.gold*1e4,+gp.k);if(m.nall)P.ncraft=allocate(craftCands(true),+gp.gold*1e4,+gp.k);show()});
+    const bind=()=>o.querySelectorAll('[data-pp]').forEach(i=>i.onchange=()=>{ck.p=[...o.querySelectorAll('[data-pp]:checked')].map(j=>j.dataset.pp);save('bestcraft',ck);P.craft=spread(craftCands(),+gp.gold*1e4);if(m.nall)P.ncraft=spread(craftCands(true),+gp.gold*1e4);show()});
     if(!q||!q.out.length){o.innerHTML=pro+`<p>${q===null?'Neutral prices didn’t load. Choose Generate plan to try again.':ne&&!m.nhouse?'You’re viewing the neutral auction house. Choose Alliance or Horde at the top to plan from there.':cr?`No craft in these professions makes 5% or more ${ne?'at neutral ':''}with this much gold.`:'No commonly traded item passes the checks with this much gold, so keeping it is the better choice.'}</p>`;bind();return}
     const by=k=>[...q.out].sort((a,b)=>a[k]-b[k]),lines=[];
     let buy='';
@@ -543,10 +556,10 @@ function viewPlan(){
     else{lines.push('BUY');buy=`<div class="scroll"><table class="stack"><thead><tr><th>Item</th><th>When</th><th>Buy</th><th>Pay up to</th><th>Total</th><th>Past record</th></tr></thead><tbody>${by('bd').map(c=>{lines.push(`  ${c.n} x ${c.x.name}, up to ${gold(c.cost)} each, ${c.any?'any day':span(c.bd)}`);return `<tr><td class="name" data-l="Item">${il(c.x.id,c.x.name)}</td><td data-l="When">${win(c,'buy')}</td><td data-l="Buy"><b>${c.n.toLocaleString()}</b></td><td data-l="Pay up to">${gold(c.cost)}</td><td data-l="Total">${gold(c.cost*c.n)}</td><td data-l="Past record">Made gold ${c.wins} of ${c.of} ${c.R&&!c.wk?'days':'weeks'}</td></tr>`}).join('')}</tbody></table></div>`}
     lines.push(ne?'SELL AT NEUTRAL':'SELL');
     const sell=`<div class="scroll"><table class="stack"><thead><tr><th>Item</th><th>When</th><th>Sell</th><th>Sold a day</th><th>Expect, each</th><th>You get after the cut</th><th>Profit</th></tr></thead><tbody>${by('sd').map(c=>{lines.push(`  ${c.n} x ${c.x.name}, about ${gold(c.sale)} each, ${c.sany?'any day':span(c.sd)}${c.vol.guess?'':`, about ${many(c.vol.day)} sold a day`}`);const g=c.sale*(1-c.cut)*c.n;return `<tr><td class="name" data-l="Item">${il(c.x.id,c.x.name)}</td><td data-l="When">${win(c,'sell')}</td><td data-l="Sell"><b>${c.n.toLocaleString()}</b></td><td data-l="Sold a day"><span>${soldCell(c.vol)}</span></td><td data-l="Expect, each">${gold(c.sale)}</td><td data-l="You get">${gold(g)}</td><td data-l="Profit"><b>${gold(g-c.cost*c.n)}</b></td></tr>`}).join('')}</tbody></table></div><p class="cap">${VOL(ne||S.faction==='neutral')}</p>`;
-    const cp=Math.round(q.out[0].cut*100),lf=q.left>+gp.gold*1e4*.05;
+    const cp=Math.round(q.out[0].cut*100),nt=spreadNote(q);
     o.innerHTML=`${pro}<section class="craft"><div class="hd"><h3>${PT[ty][0]} with ${gold(+gp.gold*1e4)}</h3><button class="btn" id="cpy">Copy plan as text</button>${D?'<button class="btn" id="up">Use this plan in the game</button>':''}</div>${D?'<p id="um" role="status"></p>':''}
       <div class="sum"><div><span>Expected profit, after the auction cut</span><strong class="upp">${gold(q.profit)}</strong><dl class="bill"><dt>Sales</dt><dd>${gold(q.gross)}</dd><dt>Auction house cut (${cp}%)</dt><dd>${gold(-q.cut)}</dd>${have>0?`<dt>Materials you already own</dt><dd>${gold(-have)}</dd>`:''}<dt>What you spend</dt><dd>${gold(-(q.cost-have))}</dd></dl></div>
-      <div><span>Gold left over</span><strong>${gold(Math.max(0,q.left))}</strong><small>${lf?'Buying more would leave you with items that may not sell, so keep the rest.':'Nearly all of it is used.'}</small></div></div>
+      <div><span>Gold left over</span><strong>${gold(Math.max(0,q.left))}</strong><small id="sn">${esc(nt)}</small></div></div>
       <p id="pr" class="cap">${ty==='hold'?'':cr?`Based on the last four days’ prices, so a further fall eats into the profit. ${scoped()?'':'Hide recipes you don’t have on the Best crafts tab.'}${ne?' Neutral prices are asking prices, so start with a few of each. Crafts that pay more on your own auction house are left out.':''}`:'These are neutral asking prices, so start with a few of each.'}</p>
       <h3 class="ph2">1. Buy${cr?' materials':''}</h3>${buy}<h3 class="ph2">${cr?3:2}. Sell${ne?' at neutral, in Booty Bay, Gadgetzan or Everlook':''}</h3>${sell}<p class="cap">Times are ${esc(zname())}. Check “Swings and news” for a new hotfix before you buy and again before you sell.</p></section>`;
     bind();
@@ -557,9 +570,9 @@ function viewPlan(){
     if(ty==='hold')setTimeout(()=>{if(M!==m)return;const z=m.rtest===undefined?m.rtest=rankTest():m.rtest;if($('pr')&&gp.type==='hold')$('pr').textContent=z?`In a test on the past three weeks, ${Math.round(100*z.win/z.n)}% of the top “Best to hold” picks, which these come from, made gold after the cut. Expect some to lose, which is why the gold is spread out.`:'There isn’t enough history on this auction house to test picks like these.'},60)};
   const run=()=>{const g=+gp.gold*1e4;if(!(g>0)){$('pc').innerHTML='';$('po').innerHTML='';return}
     P={};show();setTimeout(()=>{if(M!==m||!$('pc'))return;const G=()=>+gp.gold*1e4===g;
-      P.hold=allocate(holdCands(),g,+gp.k);P.craft=allocate(craftCands(),g,+gp.k);if(!m.nhouse)P.neutral=P.ncraft={out:[]};show();
-      if(m.nhouse)neutralAll().then(a=>{if(M===m&&G()&&$('pc')){P.neutral=allocate(neutralCands(a),g,+gp.k);P.ncraft=allocate(craftCands(true),g,+gp.k);show()}}).catch(()=>{if(M===m&&G()){P.neutral=P.ncraft=null;show()}})},30)};
-  $('pb').onclick=()=>{const v=+$('pg').value;gp.gold=v>0?String(v):'';gp.k=+$('pk').value;if(!gp.gold)$('pg').focus();run()};$('pk').onchange=()=>$('pb').click();
+      P.hold=spread(holdCands(),g);P.craft=spread(craftCands(),g);if(!m.nhouse)P.neutral=P.ncraft={out:[]};show();
+      if(m.nhouse)neutralAll().then(a=>{if(M===m&&G()&&$('pc')){P.neutral=spread(neutralCands(a),g);P.ncraft=spread(craftCands(true),g);show()}}).catch(()=>{if(M===m&&G()){P.neutral=P.ncraft=null;show()}})},30)};
+  $('pb').onclick=()=>{const v=+$('pg').value;gp.gold=v>0?String(v):'';gp.auto=$('pa').checked=$('pa').checked||!$('pk').value;if(gp.auto)$('pk').value='';else gp.k=$('pk').value=clampK($('pk').value);if(!gp.gold)$('pg').focus();run()};$('pk').oninput=()=>{$('pa').checked=!$('pk').value};$('pk').onchange=()=>$('pb').click();$('pa').onchange=()=>{$('pk').value=$('pa').checked?'':clampK(gp.k);$('pb').click()};
   run()}
 
 // ---------- alerts ----------
