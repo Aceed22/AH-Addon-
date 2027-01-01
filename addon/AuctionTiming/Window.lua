@@ -48,14 +48,14 @@ end }
 
 -- shopping -------------------------------------------------------------------
 local function searchable() return ns.atAuction and Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.MultiSearchExact end
--- rows: what to search for. Each item goes once, with the amount still to buy as its quantity.
+-- rows: what to search for, from the plan, or with their own name and amount (want). Each item goes once, with the amount still to buy as its quantity.
 local function search(rows)
   local terms, names, seen = {}, {}, {}
   for _, r in ipairs(rows) do
-    local left = ns.LeftToBuy(r)
+    local left = r.want or ns.LeftToBuy(r)
     if seen[r.id] then seen[r.id].quantity = seen[r.id].quantity + left
     elseif left > 0 then
-      local t = { searchString = ns.Name(r.id), isExact = true, quantity = left }
+      local t = { searchString = r.name or ns.Name(r.id), isExact = true, quantity = left }
       seen[r.id], terms[#terms + 1], names[#names + 1] = t, t, t.searchString
     end
   end
@@ -108,6 +108,30 @@ PAGES.craft = { "Best crafts", "Interface\\Icons\\Trade_Alchemy", function()
   list:Head("Most profit this week", "If you buy and sell on those days")
   for _, r in ipairs(rows) do list:Row(r) end
   if #rows == 0 then list:Note("Nothing to show. Open each profession window once so the addon can save your recipes, press Sync, and give the app a moment to work out your crafts.") end
+end }
+
+-- recipes to learn -----------------------------------------------------------
+PAGES.learn = { "Recipes to learn", "Interface\\Icons\\INV_Scroll_03", function()
+  if noData() then return end
+  local rows = {}
+  for _, o in ipairs(ns.data.learn or {}) do
+    local who, waiting = {}, #o.l == 0
+    -- leave out anyone who has learned it since the app made the list
+    for _, c in pairs(ns.db.chars) do for _, name in ipairs(o.l) do if c.name == name and c.faction == ns.char.faction and not ns.Knows(c, o.s) then who[#who + 1], waiting = classColour(c), true end end end
+    if waiting then
+      table.sort(who)
+      local cost = o.h == "ah" and ns.Price(o.i) or o.c
+      local from = o.h == "vendor" and (o.w and "from " .. o.w or "from a vendor") or o.h == "trainer" and "from a trainer" or "at the auction house"
+      local find = o.h == "ah" and searchable()
+      rows[#rows + 1] = { item = o.i, icon = not o.i and ns.data.recipes[o.s] and ns.Icon(ns.data.recipes[o.s].p) or nil, title = o.n, sub = (#who > 0 and table.concat(who, ", ") .. " · " or "") .. ns.Money(cost) .. " " .. from,
+        a = "+" .. ns.Money(o.m), aColour = C.good, b = o.k == 1 and "pays back in 1 craft" or "pays back in " .. num(o.k) .. " crafts",
+        hint = (o.q and "Needs " .. o.q .. ". " or "") .. "Makes about " .. ns.Money(o.u) .. " a craft." .. (find and " Click to search in Auctionator." or ""),
+        onClick = find and function() search({ { id = o.i, name = o.n, want = 1 } }) end or nil }
+    end
+  end
+  if #rows == 0 then list:Note("Nothing worth learning right now. Open each profession window once so the addon can save your recipes, then press Sync.", C.ink) return end
+  list:Head("Worth learning", "Gain in a month, after paying for the recipe")
+  for _, r in ipairs(rows) do list:Row(r) end
 end }
 
 -- cooldowns ------------------------------------------------------------------
@@ -200,7 +224,7 @@ end
 PAGES.settings = { "Settings", "Interface\\Icons\\INV_Misc_Gear_01" }
 
 -- window ---------------------------------------------------------------------
-local ORDER = { "plan", "shop", "craft", "cd", "items", "profit", "settings" }
+local ORDER = { "plan", "shop", "craft", "learn", "cd", "items", "profit", "settings" }
 function ns.Refresh()
   if not win or not win:IsShown() then return end
   for k, b in pairs(tabs) do b.back:SetAlpha(k == page and 1 or 0); b.text:SetTextColor(unpack(k == page and C.sand or C.ink)) end

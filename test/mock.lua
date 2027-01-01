@@ -48,6 +48,7 @@ function R:SetFocus() self.focus = true; if self.scripts.OnEditFocusGained then 
 function R:ClearFocus() if self.focus then self.focus = nil; if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end end end
 function R:Type(t) self.value = t; self.scripts.OnTextChanged(self, true) end
 function box(text) for _, o in ipairs(all) do if o.kind == "EditBox" and o.shown and o.value == text and o.qty then return o end end error("no amount box shows " .. text) end
+function texts() local t = {}; for _, o in ipairs(all) do if o.kind == "FontString" and o.parent and o.parent.shown and o.parent.scripts.OnClick or o.kind == "FontString" and o.parent and o.parent.back then if o.parent.shown then t[#t + 1] = tostring(o.text) end end end return table.concat(t, "\n") end
 function click(text) for _, o in ipairs(all) do if o.kind == "FontString" and o.text == text and o.parent.scripts.OnClick and o.parent.shown then return o.parent.scripts.OnClick(o.parent) end end error("nothing to click: " .. text) end
 function R:GetText() return self.value or "" end
 function R:SetFont(f, s, flags) assert(f:find("%.ttf$") and s and flags); self.font, self.size = f, s end

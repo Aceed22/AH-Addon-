@@ -154,12 +154,12 @@ function toNeutral(P,N){
   Q.wins=Q.past.filter(v=>v>0).length;return Q}
 
 // Best recipe per item for one profession. Skips items that rarely sell and prices far above what buyers pay.
-function craftRank(prof,all){
+function craftRank(prof,all,ok=knows){
   const out=[],seen=new Set();
   for(const rec of RC.recipes){const id=rec.product,x=M.it.get(id);if(rec.profession!==prof||!x||seen.has(id))continue;const N=all?.get(id);if(all&&!(N?.now.qty>=NMIN))continue;
     const cool=COOL[rec.name];if(x.sold<(cool?1:5))continue;
     seen.add(id);const rs=M.by.get(id);let best=null;
-    rs.forEach((q,i)=>{if(q.profession!==prof||!knows(q))return;const own=crafts[id],c={n:1,r:i,make:own?.r===i?own.make:[],own:own?.own||{}};
+    rs.forEach((q,i)=>{if(q.profession!==prof||!ok(q))return;const own=crafts[id],c={n:1,r:i,make:own?.r===i?own.make:[],own:own?.own||{}};
       let quick=0;for(const [m,k] of q.reagents){const v=c.own[m]??M.it.get(m)?.mkt;quick+=v==null?Infinity:v*k}
       if(quick/q.qty>(all?N.now.mkt*.85:x.mkt)*1.35)return; // no timing closes this gap
       let P=plan(id,c);if(all&&P.cost!=null){P=toNeutral(P,N);if(P.seen<10||P.past.length<3||P.wins<P.past.length/2)return}if(P.cost==null||(x.avg&&P.sale>x.avg*1.5))return;
@@ -240,7 +240,7 @@ function tip(t,x,y){const e=$('tip');e.hidden=!t;if(t){e.textContent=t;e.style.l
 function render(){
   if(!M)return;save('settings',{region:S.region,set:S.set,faction:S.faction,item:S.item,tab:S.tab,zone:S.zone});
   for(const b of document.querySelectorAll('[role=tab]')){const on=b.dataset.t===S.tab;b.setAttribute('aria-selected',on);$('p-'+b.dataset.t).hidden=!on}
-  $('wc').textContent=watch.length;({item:viewItem,watch:viewWatch,rank:viewRank,best:viewBest,plan:viewPlan,news:viewNews,chars:viewChars})[S.tab]()}
+  $('wc').textContent=watch.length;({item:viewItem,watch:viewWatch,rank:viewRank,best:viewBest,plan:viewPlan,news:viewNews,learn:viewLearn,chars:viewChars})[S.tab]()}
 const open=id=>{S.item=+id;S.tab='item';render();scrollTo(0,0)};
 const il=(id,name)=>`<button class="il" data-open="${id}">${esc(name)}</button>`;
 
@@ -377,7 +377,7 @@ function viewCraft(id){
   <div class="scroll"><table class="stack"><thead><tr><th>Material</th><th>Need</th><th>Price now</th><th>Total now</th><th>Best day to buy</th><th>Your cost each, in gold</th></tr></thead><tbody>${P.mats.map(m=>`<tr><td data-l="Material" class="name">${M.it.has(m.id)?il(m.id,m.name):esc(m.name)}${M.by.has(m.id)&&m.id!==id?` <label class="chk sm"><input type="checkbox" data-mk="${m.id}"> craft it too</label>`:''}</td><td data-l="Need">${+(m.q*n).toFixed(1)}${owned(m.id)?`<br><small>you have ${owned(m.id).toLocaleString()}</small>`:''}</td><td data-l="Price now">${gold(m.now)}</td><td data-l="Total now">${gold(m.now==null?null:m.now*m.q*n)}</td><td data-l="Best day">${m.own!=null?'Your price':m.t&&m.t.level!=='weak'?`<span><b>${wn(m.t.buy)}</b>, ${pct(Math.exp(m.t.e[m.t.buy])-1)}</span>`:'Any day'}</td><td data-l="Your cost, gold"><input type="number" min="0" step="any" data-own="${m.id}" aria-label="Your cost for ${esc(m.name)} in gold" placeholder="auction" value="${m.own!=null?m.own/1e4:''}"></td></tr>`).join('')}</tbody></table></div>
   ${P.steps.length?`<p>Crafting yourself: ${[...new Set(P.steps)].map(i=>`${esc(M.it.get(i)?.name||i)} <button class="txt" data-un="${i}">buy it instead</button>`).join(', ')}</p>`:''}
   <p class="cap">Costs and sales start from the last four days’ prices, adjusted for the chosen day. They assume no new hotfix and no further slide. Enter 0 for materials you gather. Vendor items such as vials may be cheaper from a vendor.${neu?' Neutral prices are asking prices, and nothing here shows how fast items sell there, so try a few first.':''}</p></section>`;
-  const re=()=>{M.best=M.bestN=undefined;save('crafts',crafts);viewCraft(id)};
+  const re=()=>{M.best=M.bestN=M.learn=undefined;save('crafts',crafts);viewCraft(id)};
   if($('ca'))$('ca').onchange=e=>{c.at=e.target.value;re();$('ca')?.focus()};
   $('cn').onchange=e=>{c.n=Math.max(1,Math.min(9999,Math.round(+e.target.value)||1));re()};
   if($('cr'))$('cr').onchange=e=>{c.r=+e.target.value;c.make=[];re()};
@@ -573,7 +573,7 @@ function viewNews(){
   $('p-news').querySelectorAll('[data-dn]').forEach(b=>b.onclick=()=>{notes.splice(+b.dataset.dn,1);save('notes',notes);render()})}
 
 // ---------- play hours panel ----------
-const resetPlans=()=>{canC=null;if(M){M.rank=M.rtest=M.best=M.bestN=M.ncand=undefined}};
+const resetPlans=()=>{canC=null;if(M){M.rank=M.rtest=M.best=M.bestN=M.ncand=M.learn=undefined}};
 function viewPlay(){
   const opt=(v,end)=>Array.from({length:24},(_,i)=>end?i+1:i).map(h=>`<option value="${h}" ${h===v?'selected':''}>${h===24?'midnight':h===0?'midnight':h===12?'noon':hr(h)}</option>`).join(''),names=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   const row=(k,label,q,del)=>`<div class="pr" data-row="${k}"><label class="chk"><input type="checkbox" data-f="on" ${q?'checked':''}> ${label}</label>${q?`<span class="ft"><select data-f="from" aria-label="${label}, from">${opt(q[0])}</select> to <select data-f="to" aria-label="${label}, to">${opt(q[1],1)}</select>${ANY(q)?' <small>any time</small>':q[1]<=q[0]?' <small>next day</small>':''}</span>`:'<span class="ft">Not playing</span>'}${del?`<button class="txt" data-del="${k}">Remove</button>`:''}</div>`;

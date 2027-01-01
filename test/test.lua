@@ -34,10 +34,14 @@ GameTooltip.lines = {}; tooltip(GameTooltip, { id = 13511 }); print(table.concat
 GameTooltip.lines = {}; ns.db.settings.tooltips = false; tooltip(GameTooltip, { id = 13511 }); eq(#GameTooltip.lines, 0, "tooltips off"); ns.db.settings.tooltips = true
 ns.db.settings.tipDays = false; tooltip(GameTooltip, { id = 13511 }); eq(table.concat(GameTooltip.lines):find("Best time"), nil); ns.db.settings.tipDays = true
 eq(select(2, ns.Price(13468)), true, "uses the scan"); local A = Auctionator; Auctionator = nil; eq((ns.Price(13468)), 71000, "works without Auctionator"); 
-AuctionTimingWindow = nil; for _, k in ipairs({ "plan", "shop", "craft", "cd", "items", "profit", "settings" }) do ns.Show(k); run() end; Auctionator = A
+AuctionTimingWindow = nil; for _, k in ipairs({ "plan", "shop", "craft", "learn", "cd", "items", "profit", "settings" }) do ns.Show(k); run() end; Auctionator = A
 -- auction house opens the list
 AuctionTimingWindow:Hide(); fire("AUCTION_HOUSE_SHOW"); eq(AuctionTimingWindow:IsShown(), false, "nothing due"); ns.data.plan.buy[2].from = 0; fire("AUCTION_HOUSE_SHOW"); eq(AuctionTimingWindow:IsShown(), true, "opens at the auction house"); run()
-for _, k in ipairs({ "plan", "shop", "craft", "cd", "items", "profit", "settings" }) do ns.Show(k); run(); dump(OUT .. "/ui-" .. k .. ".json") end
+for _, k in ipairs({ "plan", "shop", "craft", "learn", "cd", "items", "profit", "settings" }) do ns.Show(k); run(); dump(OUT .. "/ui-" .. k .. ".json") end
+-- recipes to learn: no one who knows it already, and a search for the ones at the auction house
+ns.data.learn = { { s = 17635, n = "Recipe: Flask of the Titans", i = 13518, c = 700000, h = "ah", u = 30000, k = 24, m = 2500000, l = { "Brewina", "Leafalt" } }, { s = 17187, n = "Recipe: Transmute Arcanite", i = 12958, c = 50000, h = "vendor", w = "Alchemist Pestlezugg", u = 80000, k = 1, m = 900000, l = { "Brewina", "Leafalt" } }, { s = 5, n = "Arcanite Rod", c = 20000, h = "trainer", u = 10000, k = 2, m = 60000, l = {} } }
+ns.Show("learn"); run(); local shown = texts(); eq(shown:find("Transmute Arcanite", 1, true), nil, "known by both"); eq(shown:find("Flask of the Titans", 1, true) ~= nil, true); eq(shown:find("Leafalt", 1, true) ~= nil, true); eq(shown:find("from a trainer", 1, true) ~= nil, true); dump(OUT .. "/ui-learn.json")
+click("Recipe: Flask of the Titans"); eq(#searched, 1); eq(searched[1].searchString, "Recipe: Flask of the Titans"); eq(searched[1].quantity, 1)
 -- amounts: sent to Auctionator, one line per item, and editable in the list
 ns.Show("shop"); run(); click("Search for all of these"); eq(#searched, 2, "one search per item"); eq(searched[1].searchString, "Dreamfoil"); eq(searched[1].quantity, 200); eq(searched[1].isExact, true); eq(searched[2].quantity, 3, "only what is left")
 local e = box("200"); e:SetFocus(); e:Type("45"); run(); eq(e:GetText(), "45"); click("Search for all of these"); eq(searched[1].quantity, 45, "typed amount, without pressing Enter"); e:ClearFocus(); run(); dump(OUT .. "/ui-amount.json")
@@ -49,7 +53,7 @@ Auctionator.API.v1.MultiSearchAdvanced = nil; click("Search for all of these"); 
 fire("AUCTION_HOUSE_CLOSED"); fire("PLAYER_LOGOUT"); eq(AuctionTimingDB.scan.Alliance.prices[13468][1], 72000, "scan saved")
 -- turning bag scan off forgets what was saved; a new plan starts clean; no data at all still opens
 ns.data.plan.id = "p2"; eq(next(ns.Progress().bought), nil, "new plan")
-ns.data = { items = {}, recipes = {}, best = {}, watch = {} }; for _, k in ipairs({ "plan", "shop", "craft", "cd", "items", "profit" }) do ns.Show(k); run() end
+ns.data = { items = {}, recipes = {}, best = {}, watch = {} }; for _, k in ipairs({ "plan", "shop", "craft", "learn", "cd", "items", "profit" }) do ns.Show(k); run() end
 -- write a saved file the way the game does, for the app's reader
 local function ser(v, t) if type(v) ~= "table" then return type(v) == "string" and ("%q"):format(v) or tostring(v) end; local o = {}; for i, x in ipairs(v) do o[#o + 1] = ser(x) .. ", -- [" .. i .. "]\n" end; for k, x in pairs(v) do if not (type(k) == "number" and k >= 1 and k <= #v and k % 1 == 0) then o[#o + 1] = "[" .. (type(k) == "string" and ("%q"):format(k) or k) .. "] = " .. ser(x) .. ",\n" end end; return "{\n" .. table.concat(o) .. "}" end
 local h = io.open(OUT .. "/saved.lua", "w"); h:write("\nAuctionTimingDB = " .. ser(AuctionTimingDB) .. "\n"); h:close()
