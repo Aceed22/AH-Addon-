@@ -136,7 +136,7 @@ function W.List(parent)
     W.Hint(e, "How many to buy", "Type a different amount to change it. Empty the box to go back to the plan’s amount. Auctionator gets this as the quantity.")
     return e
   end
-  -- o: item or icon, title, sub, a, b (right side, two lines), aColour, done, onCheck, onClick, frac (0..1 bar), hint, qty ({key, n, set}: an amount to edit)
+  -- o: item or icon, title, sub, a, b (right side, two lines), aColour, done, onCheck, onClick, frac (0..1 bar), hint, more (a third line), qty ({key, n, set}: an amount to edit)
   function s:Row(o)
     nr = nr + 1
     local r = rows[nr]
@@ -144,7 +144,7 @@ function W.List(parent)
       r = CreateFrame("Button", nil, body); r:SetHeight(50); rows[nr] = r
       r.back = W.Box(r, C.pan)
       r.icon = W.Icon(r, 36); r.icon:SetPoint("LEFT", 8, 0)
-      r.title = W.Text(r, 14, C.ink, "Bold"); r.sub = W.Text(r, 12, C.mut)
+      r.title = W.Text(r, 14, C.ink, "Bold"); r.sub = W.Text(r, 12, C.mut); r.more = W.Text(r, 12, C.mut)
       r.a = W.Text(r, 14, C.ink, "Bold", "RIGHT"); r.b = W.Text(r, 12, C.mut, "Body", "RIGHT")
       r.title:SetPoint("TOPLEFT", 54, -8); r.sub:SetPoint("TOPLEFT", 54, -27)
       r.title:SetPoint("RIGHT", r.a, "LEFT", -10, 0); r.sub:SetPoint("RIGHT", r.b, "LEFT", -10, 0)
@@ -166,14 +166,15 @@ function W.List(parent)
       r.qty.qty = o.qty; r.qty:SetShown(o.qty ~= nil)
       if o.qty and not r.qty.now then r.qty:SetText(tostring(o.qty.n)) end
     end
-    local x = o.qty and 120 or 54
+    local x, high = o.qty and 120 or 54, o.more and 68 or 50
+    r:SetHeight(high); r.more:SetShown(o.more ~= nil); r.more:SetText(o.more or ""); r.more:SetPoint("TOPLEFT", x, -45); r.more:SetPoint("RIGHT", -12, 0)
     r.title:SetPoint("TOPLEFT", x, -8); r.sub:SetPoint("TOPLEFT", x, -27)
     local gap = o.onCheck and -46 or -12
     r.a:ClearAllPoints(); r.a:SetPoint("TOPRIGHT", gap, -8); r.b:ClearAllPoints(); r.b:SetPoint("TOPRIGHT", gap, -27)
     r.check:SetShown(o.onCheck ~= nil); r.check.tick:SetShown(o.done); r.check:SetScript("OnClick", o.onCheck)
     r.bar:SetShown(o.frac ~= nil and o.frac > 0); if o.frac then r.bar:SetWidth(math.max(1, (body:GetWidth() - 110) * math.min(1, o.frac))) end
     r:SetAlpha(o.done and .5 or 1); r.hint = o.hint; r:SetScript("OnClick", o.onClick)
-    y = y + 54
+    y = y + high + 4
   end
   function s:Top() self:SetVerticalScroll(0) end
   return s
