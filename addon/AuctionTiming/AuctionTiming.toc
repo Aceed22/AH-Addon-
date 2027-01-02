@@ -1,7 +1,7 @@
 ## Interface: 16001, 16002
 ## Title: Auction Timing
 ## Notes: Your auction plan in the game: what to buy, craft and sell, when, and for how much. Works with the Auction Timing desktop app.
-## Version: 1.8.0
+## Version: 1.8.1
 ## IconTexture: Interface\Icons\INV_Misc_PocketWatch_01
 ## AddonCompartmentFunc: AuctionTiming_Toggle
 ## OptionalDeps: Auctionator
