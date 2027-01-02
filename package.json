@@ -1,7 +1,7 @@
 {
   "name": "auction-timing",
   "productName": "Auction Timing",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Auction house timing for WoW: Forever",
   "author": "Auction Timing",
   "license": "UNLICENSED",
@@ -15,12 +15,14 @@
     "test:app": "node test/app.js"
   },
   "devDependencies": { "electron": "45.8.3", "electron-builder": "26.18.0", "playwright-core": "1.66.1" },
+  "dependencies": { "electron-updater": "6.8.11" },
   "build": {
     "appId": "app.auctiontiming",
     "files": ["main.js", "preload.js", "wow.js", "lua.js", "page/**", "icon.png"],
     "extraResources": [{ "from": "addon", "to": "addon" }],
     "electronLanguages": ["en-US"],
     "npmRebuild": false,
+    "publish": { "provider": "generic", "url": "https://github.com/Aceed22/auction-timing-downloads/releases/latest/download" },
     "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "icon.ico" },
     "nsis": { "oneClick": true, "perMachine": false, "artifactName": "Auction-Timing-Setup.${ext}", "shortcutName": "Auction Timing", "createDesktopShortcut": "always" }
   }

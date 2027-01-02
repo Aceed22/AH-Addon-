@@ -8,6 +8,8 @@ Windows app and World of Warcraft: Forever addon that say when to buy, craft and
 - `npm run dist` builds the installer on Windows. `npm run update-file` makes the small update file.
 - `test/` the addon against a mock game (`lua5.1 test.lua`) and the app against a made-up game folder (`npm run test:app`, and `test/smoke.js`, which needs no live prices).
 
-Every push builds the installer, installs it on Windows and tests it. On the default branch it then updates the release for the version in `package.json`, so raise that version for a new release.
+Every push builds the installer, installs it on Windows and tests it. On the default branch it then publishes the version in `package.json` to the public `auction-timing-downloads` repository, so raise that version for a new release. This needs the repository secret `DOWNLOADS_TOKEN`, a fine-grained token with read and write access to the contents of that repository only.
+
+Installed copies look there when someone presses “Check for updates”. The address is `build.publish` in `package.json`; copies already installed keep the address they were built with, so don’t rename or remove that repository. `test/update.js` tests the button.
 
 Prices: [Data by Umbral Market](https://umbralmarket.com/forever).

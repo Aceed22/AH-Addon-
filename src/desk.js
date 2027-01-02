@@ -92,7 +92,7 @@ function viewChars(){
    <div class="scroll"><table class="stack"><thead><tr><th>Item</th><th>Sold</th><th>You got</th><th>Cost you</th><th>Profit</th></tr></thead><tbody>${rows.slice(0,50).map(r=>`<tr><td class="name" data-l="Item">${r.id&&M.it.has(r.id)?il(r.id,r.name):esc(r.name||'?')}</td><td data-l="Sold">${r.n.toLocaleString()}</td><td data-l="You got">${gold(r.net)}</td><td data-l="Cost you">${r.cost==null?'Not known':gold(r.cost)}</td><td data-l="Profit">${r.cost==null?'–':`<b class="${r.net<r.cost?'':'gd'}">${gold(r.net-r.cost)}</b>`}</td></tr>`).join('')}</tbody></table></div>
    <p class="cap">Cost is the average you paid for the item or its materials. Materials you gathered count at today’s price. Items with no known cost are left out of the profit, and so are crafting tables. Lost deposits count from when the addon first sees you list an item.</p></section>`:'<p>No sales in this time. The addon counts them by itself when you open a mailbox with auction mail in it, so there is nothing to type in.</p>'}
   ${CH.length?ownTable():''}
-  <h2 class="gap">Updates</h2><p>New patch notes and fixes come as a small update file, so you don’t need to install the app again.</p><button class="btn" id="uf">Load an update file</button> <span id="uo" role="status"></span>`;
+  <h2 class="gap">Updates</h2><p>New patch notes and fixes come with new versions of the app. ${D.check?'“Check for updates” at the top of the window finds, downloads and installs the newest one. ':''}You can also load a small update file by hand.</p><button class="btn" id="uf">Load an update file</button> <span id="uo" role="status"></span>`;
   $('uf').onclick=async()=>{const r=await D.update();if(r?.error&&$('uo'))$('uo').textContent=r.error};
   const busy=async(b,t,f)=>{b.disabled=true;$('am').textContent=t;const r=await f();if(r?.state){readSaves(r.state);resetPlans();viewChars()}$('am').textContent=r?.message||r?.error||'';if(dk.addon)push(1)};
   if($('ai'))$('ai').onclick=e=>busy(e.target,'Installing…',D.install);
@@ -101,6 +101,11 @@ function viewChars(){
   if($('cl'))$('cl').onchange=e=>{cc.learn=e.target.checked;saveChars()};if($('pw')){$('pw').value=pspan;$('pw').onchange=e=>{pspan=+e.target.value;viewChars()}}}
 const L0=()=>(dk.saves||[]).some(s=>Object.keys(s.db?.sales||{}).length);
 
+// ---------- newer versions of the app ----------
+const updSay=(t,wait)=>{$('upd').hidden=!t;$('updt').textContent=t||'';$('updx').hidden=!!wait};
+if(D?.check){$('up').hidden=false;$('updx').onclick=()=>updSay('');D.onUpdating(t=>updSay(t,1));D.news().then(n=>{if(n)updSay(n.message||n.error)});
+  $('up').onclick=async()=>{const b=$('up');b.disabled=true;let r;try{r=await D.check()}catch{r={error:'The update didn’t work. Try again.'}}if(r.installing)return;b.disabled=false;updSay(r.message||r.error)}}
+
 // ---------- start ----------
 if(!D&&(S.tab==='chars'||S.tab==='own'))S.tab='item';
-if(D){for(const k of['chars','own'])document.querySelector(`[data-t=${k}]`).hidden=false;const got=st=>{readSaves(st);resetPlans();if(M){if(!document.activeElement?.matches('input,select'))render();push()}};D.onState(got);D.state().then(got).finally(boot)}else boot();
+if(D){for(const k of['chars','own'])document.querySelector(`[data-t=${k}]`).hidden=false;const got=st=>{readSaves(st);if(st.app)$('ver').textContent=`. App version ${st.app}`;resetPlans();if(M){if(!document.activeElement?.matches('input,select'))render();push()}};D.onState(got);D.state().then(got).finally(boot)}else boot();

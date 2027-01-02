@@ -1,11 +1,11 @@
-# Builds the Windows installer, tests it on real Windows, and puts it on the Releases page.
+# Builds the Windows installer, tests it on real Windows, and puts it in the downloads repository.
 name: Build
 on:
   push:
     branches: ['**']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: build-${{ github.ref }}
 jobs:
@@ -20,8 +20,6 @@ jobs:
     needs: addon
     runs-on: windows-latest
     timeout-minutes: 30
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -40,6 +38,13 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           node test/app.js $exe.FullName
           if ($LASTEXITCODE) { exit 1 }
+      - name: Update the installed app to a newer build with its own button
+        shell: pwsh
+        run: |
+          npx electron-builder --win nsis --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=next -c.compression=store
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Auction Timing.exe' | Select-Object -First 1
+          node test/update.js $exe.FullName next
+          if ($LASTEXITCODE) { exit 1 }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -47,10 +52,18 @@ jobs:
           path: smoke.png
           if-no-files-found: ignore
       - run: node pack.js auction-timing-update.json
+      # Releases go to the public downloads repository, where the app looks for them. This repository's own key can't write there,
+      # so it needs the secret DOWNLOADS_TOKEN: a fine-grained token for that repository alone, with Contents set to read and write.
       - name: Release
         if: github.ref_name == github.event.repository.default_branch
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+          GH_REPO: Aceed22/auction-timing-downloads
         run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::warning::Not released: the secret DOWNLOADS_TOKEN is missing"; exit 0; fi
           V="v$(node -p "require('./package.json').version")"
-          gh release view "$V" >/dev/null 2>&1 || gh release create "$V" --target "$GITHUB_SHA" --title "Auction Timing $V" --notes "Download Auction-Timing-Setup.exe and run it. Already installed? Load auction-timing-update.json on the Characters tab instead."
-          gh release upload "$V" dist/Auction-Timing-Setup.exe auction-timing-update.json --clobber
+          # latest.yml tells installed copies about the new version. A new release stays hidden until all its files are up.
+          F="dist/Auction-Timing-Setup.exe auction-timing-update.json dist/latest.yml"
+          if gh release view "$V" >/dev/null 2>&1; then gh release upload "$V" $F --clobber
+          else gh release create "$V" $F --title "Auction Timing $V" --notes "Download Auction-Timing-Setup.exe and run it. Already have version 1.10.0 or newer? Press Check for updates in the app instead."; fi
