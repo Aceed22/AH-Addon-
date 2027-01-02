@@ -38,7 +38,7 @@ const craftBudget=h=>h*1800; // half of the time, in seconds: the rest is for sh
 // To sell within hours you have to be the cheapest, or close to it. One odd cheap listing doesn't count, and neither does a price far above what buyers pay.
 function priceNow(x,N){const q=N?N.now:x,m=q.mkt,p=q.minp>0?Math.min(m,Math.max(q.minp,m*.9)):m;return Math.min(p,x.avg?x.avg*(x.sold<5?1:1.3):Infinity)*Math.min(1,priceOf(x,!!N,N))}
 // How many should sell in time: a day's safe amount, cut down to the hours they get. Items that sell a few times in those hours count as one.
-function todayCap(x,N,step){const h=sellHours(),v=volume(x,wdOf(today0()),N||null,step),n=Math.min(v.n,v.day*.25*v.rate/v.busy)*h/24;return {vol:v,n:n>=step?n:v.day*v.rate*h/24>=2*step?step:0}}
+function todayCap(x,N,step){const h=sellHours(),v=volume(x,wdOf(today0()),N||null,step),n=(v.n>step?v.n:v.safe)*h/24;return {vol:v,n:n>=step?n:v.day*v.rate*h/24>=2*step?step:0}}
 const readyNow=(c,r)=>readyAt(c,r)<=Date.now()/1000+hoursToday()*1800;
 const usesToday=(c,P)=>P.cool>=20?(readyNow(c,P.r)?Math.min(1,freeOf(c,P.r,P.cool)):0):Math.max(1,Math.floor(hoursToday()/P.cool));
 function todayP(P,neu){
