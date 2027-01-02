@@ -41,7 +41,7 @@ jobs:
       - name: Update the installed app to a newer build with its own button
         shell: pwsh
         run: |
-          npx electron-builder --win nsis --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=next -c.compression=store
+          npx electron-builder --win nsis --publish never '-c.extraMetadata.version=99.0.0' '-c.directories.output=next' '-c.compression=store'
           $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Auction Timing.exe' | Select-Object -First 1
           node test/update.js $exe.FullName next
           if ($LASTEXITCODE) { exit 1 }
