@@ -39,7 +39,7 @@ local PAGES = {}
 PAGES.plan = { "My plans", "Interface\\Icons\\INV_Misc_Note_01", function()
   if noData() then return end
   local plan, all = ns.Plan(), ns.Plans()
-  if not plan then list:Note("You haven’t sent a plan yet. In the app, open Generate plan, type your gold, pick a plan and press “Use this plan”. Then press Sync here.", C.ink) return end
+  if not plan then list:Note("You haven’t sent a plan yet. In the app, open Generate plan, pick a plan or make your own, and press “Use this plan in the game”. Then press Sync here.", C.ink) return end
   local p = ns.Progress(plan)
   if #all > 1 then
     list:Head("Your plans", "Click one to see it")

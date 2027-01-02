@@ -40,6 +40,12 @@ function save(R){const now=Math.floor(Date.now()/1000),sp=n=>R.find(r=>r.name===
     const t=spread(c,5e6);if(t.out.length){await usePlan(t,'craft','Now');o.first=here()[0].title;o.when=here()[0].buy.every(r=>r.when==='Today');o.secs=planSecs(t)<=7200}plans[plans.length-1].till=1;CL=null;o.ended=here().at(-1).till===1;
     plans=was;Object.assign(gp,g0);gp.rep='';gp.hrs='';gp.goal='week';resetPlans();savePlans();return o});
   assert.equal(mp.before-mp.after,1,'a planned cooldown is taken');assert.deepEqual([mp.cu[0],mp.timer,mp.keep,mp.cap,mp.rep===mp.before,mp.swap,mp.today,mp.ended],[1,0,true,true,true,true,true,true],JSON.stringify(mp));assert(mp.first===undefined||mp.first==='Now'&&mp.when&&mp.secs,JSON.stringify(mp));
+  // A plan of your own keeps the amounts you typed and says what is wrong with them.
+  const op=await p.evaluate(async()=>{const was=plans,g0={...gp};plans=[];CL=null;const o={read:[readCraft('10x mongoose boots'),readCraft('35 flasks of distilled wisdom'),readCraft('zzqq')].map(r=>r&&[r.id,r.n])};
+    gp.goal='own';gp.rep='';gp.ownw='';gp.own=[{id:12360,n:9},{id:18506,n:10}];const q=ownPlan(),t=ownNotes(q).join(' ');o.n=q.out.map(c=>c.n);o.now=q.buys.length===1&&q.cost>0&&Number.isFinite(q.profit);o.cool=/9 uses of a 47-hour cooldown/.test(t);o.sell=/Mongoose Boots: about/.test(t);
+    await usePlan(q,'own',ownTitle());const P=plans[0];o.saved=[P.goal,P.sell.map(r=>r.n).sort().join(),P.craft.some(r=>r.id===18506&&r.s),!!P.named];gp.own=[];ownEdit(P);o.back=gp.rep===P.id&&gp.own.length===2;o.held=(CL=null,gp.rep='',claims().sell.length);
+    plans=was;for(const k in gp)delete gp[k];Object.assign(gp,g0);save('plan',gp);resetPlans();savePlans();return o});
+  assert.deepEqual(op,{read:[[18506,10],[13511,35],null],n:[9,10],now:true,cool:true,sell:true,saved:['own','10,9',true,false],back:true,held:2});
   // Deposits, your own sales and what to do with what you own.
   const ow=await p.evaluate(()=>{const x=M.it.get(RC.recipes.find(r=>r.name==='Flask of Distilled Wisdom').product),now=Date.now()/1000,keep=dk.saves,F=()=>{M.best=undefined;resetPlans()};F();const o={};
     o.dep=[2,8,24].map(h=>{cc.hrs=h;return depositOf(x)/vendorOf(x)});cc.hrs=24;o.neu=depositOf(x,true)/depositOf(x);const q=autoPlan(holdCands(),5e6);o.sum=Math.abs(q.gross-q.cut-q.dep-q.cost-q.profit)<1&&q.dep>0;

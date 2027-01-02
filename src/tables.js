@@ -86,7 +86,7 @@ function finish(q){
     buy(m,n,y?y.lvl*c.f:M.it.get(m)?.mkt||0,c,{name:y?.name})};
   const order=[...out].sort((a,b)=>(a.P.cool?1:0)-(b.P.cool?1:0)||a.bd-b.bd);
   for(const c of order){c.spent=c.tab=0;c.f=c.cost/(c.P.mats.reduce((t,y)=>t+y.q*y.lvl,0)||1);
-    const u=uses.get(c.P.r);if(u){const all=(c.P.crew||[]).reduce((t,w)=>t+(c.now?usesToday(w,c.P):freeOf(w,c.P.r,c.P.cool)),0);c.n=Math.max(1,Math.min(c.n/c.step,all-u))*c.step}
+    const u=uses.get(c.P.r);if(u&&!c.fixed){const all=(c.P.crew||[]).reduce((t,w)=>t+(c.now?usesToday(w,c.P):freeOf(w,c.P.r,c.P.cool)),0);c.n=Math.max(1,Math.min(c.n/c.step,all-u))*c.step}
     const k=Math.ceil(c.n/c.P.r.qty-1e-6);for(const [i,a] of c.P.r.reagents)need(i,a*k,c,[c.x.id]);step(c.x.id,c.P.r,k,c,true)}
   // Crafts at the same table share it when one day suits them all.
   const tables=[];for(const s of new Set(jobs.map(j=>j.s))){let l=jobs.filter(j=>j.s===s).sort((a,b)=>a.sd-b.sd);const T=tableOf(s);
