@@ -57,7 +57,7 @@ function push(now){if(!D)return Promise.resolve();clearTimeout(pushT);return new
 async function exportData(){
   if(!M||!dk.addon)return {skipped:1};const m=M,my=++pushing,items={},recipes={};let n=0;
   for(const x of M.it.values()){if(++n%150===0){await new Promise(r=>setTimeout(r));if(M!==m||my!==pushing)return {skipped:1}}
-    const o=items[x.id]={n:x.name,p:Math.round(x.mkt),...(x.sold>=1?{v:Math.round(x.sold*M.size)||1}:{}),...(VENDOR[x.id]==null?{u:1}:{})},F=liquid(x)||x.sold>=5||watch.includes(x.id)?flip(x.id):null;if(!F)continue;
+    const o=items[x.id]={n:x.name,p:Math.round(x.mkt),...(x.sold>=1?{v:Math.round(salesOf(x).day)||1}:{}),...(VENDOR[x.id]==null?{u:1}:{})},F=liquid(x)||x.sold>=5||watch.includes(x.id)?flip(x.id):null;if(!F)continue;
     const h=M.hours.get(x.id),a=h&&bestTime(nextDay(F.t.buy),h,'buy'),b=h&&bestTime(nextDay(F.t.sell),h,'sell');
     o.b=a?a.txt:wn(F.t.buy);o.s=b?b.txt:wn(F.t.sell);o.lo=Math.round(F.cost);o.hi=Math.round(F.sale)}
   for(const r of RC.recipes)if(r.product&&r.spell&&M.it.has(r.product))recipes[r.spell]={p:r.product,q:r.qty,r:r.reagents.flat(),n:r.name,f:r.profession,...(COOL[r.name]?{c:COOL[r.name]}:{}),...(r.tool?{t:r.tool,k:r.skill}:{}),...stationFor(r)};

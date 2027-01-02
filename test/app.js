@@ -46,6 +46,9 @@ function save(R){const now=Math.floor(Date.now()/1000),sp=n=>R.find(r=>r.name===
     await usePlan(q,'own',ownTitle());const P=plans[0];o.saved=[P.goal,P.sell.map(r=>r.n).sort().join(),P.craft.some(r=>r.id===18506&&r.s),!!P.named];gp.own=[];ownEdit(P);o.back=gp.rep===P.id&&gp.own.length===2;o.held=(CL=null,gp.rep='',claims().sell.length);
     plans=was;for(const k in gp)delete gp[k];Object.assign(gp,g0);save('plan',gp);resetPlans();savePlans();return o});
   assert.deepEqual(op,{read:[[18506,10],[13511,35],null],n:[9,10],now:true,cool:true,sell:true,saved:['own','10,9',true,false],back:true,held:2});
+  // Sales are for this auction house: between the region's average, scaled, and what disappears from it.
+  const sl=await p.evaluate(()=>{const x=M.it.get(12810),o={},was=M.fall.get(12810),mid=s=>s.lo<=s.day&&s.day<=s.hi;M.fall.delete(12810);const a=salesOf(x);o.mid=mid(a);o.big=Math.abs(a.lo-x.sold*M.size)<1||a.hi<x.sold*M.size;M.fall.set(12810,[Date.now()/1000,1e5]);const b=salesOf(x);o.cap=b.hi<=x.sold*M.size*6+1;o.more=b.day>=a.day;o.vol=volume(x,null,null).day===b.day;
+    if(was)M.fall.set(12810,was);else M.fall.delete(12810);return o});assert.deepEqual(sl,{mid:true,big:true,cap:true,more:true,vol:true},JSON.stringify(sl));
   // Deposits, your own sales and what to do with what you own.
   const ow=await p.evaluate(()=>{const x=M.it.get(RC.recipes.find(r=>r.name==='Flask of Distilled Wisdom').product),now=Date.now()/1000,keep=dk.saves,F=()=>{M.best=undefined;resetPlans()};F();const o={};
     o.dep=[2,8,24].map(h=>{cc.hrs=h;return depositOf(x)/vendorOf(x)});cc.hrs=24;o.neu=depositOf(x,true)/depositOf(x);const q=autoPlan(holdCands(),5e6);o.sum=Math.abs(q.gross-q.cut-q.dep-q.cost-q.profit)<1&&q.dep>0;
