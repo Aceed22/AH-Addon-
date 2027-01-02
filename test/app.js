@@ -25,6 +25,9 @@ function save(R){const now=Math.floor(Date.now()/1000),sp=n=>R.find(r=>r.name===
     for(const f of [0,20]){h[i][M.mk]=f?hi*f:k;drawLine(s,x);const top=Math.max(...[...s.querySelectorAll('.ya')].map(t=>parseInt(t.textContent.replace(/,/g,''))*1e4)),up=[...s.querySelectorAll('.upt')].map(t=>t.textContent);o.push(f?up.includes('up to '+gold(hi*20)):top>=hi&&!up.length)}h[i][M.mk]=k;drawLine(s,x);return o});
   assert.deepEqual(gr,[true,true],'chart scale');assert.equal(await p.locator('[data-rg]').count(),7);
   for(const [k,re] of [['d1',/Hourly/],['w1',/Hourly/],['y1',/start on/],['all',/^$/]]){await p.click(`[data-rg=${k}]`);await p.waitForSelector('#ln .ln');assert.match(await p.textContent('#lnn'),re,k);assert(!/NaN|undefined/.test(await p.innerHTML('#ln')),k)}
+  // Leaving out crafts with a cooldown: none left in any kind of plan, and everything else stays.
+  const nc=await p.evaluate(()=>{const was=gp.nocd,f=(v,now)=>{gp.nocd=v;return craftCands(false,now)},cd=l=>l.filter(c=>c.P.cool||c.P.subs.some(s=>COOL[s.r.name])).length,n=f(false),y=f(true),t=f(true,true);gp.nocd=was;return [cd(n)>0,cd(y),cd(t),y.length===n.length-cd(n)]});
+  assert.deepEqual(nc,[true,0,0,true],'crafts with a cooldown left out');await p.click('[data-t=plan]');await p.check('#pcd');assert.equal(await p.evaluate(()=>load('plan',{}).nocd),true);await p.uncheck('#pcd');
   // Darkmoon decks: Faire dates, the sums for one deck and what to do at each point of the month.
   const df=await p.evaluate(()=>{const o={},d=DECKS[0],at=s=>T(s)+43200;o.when=faires(T('2026-11-01'),6).map(f=>dspan([f.mon,f.sun]));
     const keep=[...d.cards,d.deck].map(i=>[M.it.get(i),{...M.it.get(i)}]),h=M.hist[d.deck];d.cards.forEach(i=>Object.assign(M.it.get(i),{minp:1e5,qty:20}));Object.assign(M.it.get(d.deck),{minp:9e5,qty:20});
