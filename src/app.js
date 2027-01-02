@@ -648,10 +648,10 @@ const mine=()=>alerts[S.region+M.house]??={};
 function checkAlerts(quiet){
   const hit=[];for(const [id,a] of Object.entries(mine())){const x=M.it.get(+id);if(!x||!watch.includes(+id))continue;
     for(const k of['lo','hi'])if(a[k]!=null&&(k==='lo'?x.mkt<=a[k]:x.mkt>=a[k]))hit.push({x,k,at:a[k],key:S.region+M.house+id+k+a[k]})}
-  const fresh=hit.filter(h=>!fired[h.key]);fired=Object.fromEntries(hit.map(h=>[h.key,1]));
-  const say=h=>`${h.x.name} is ${gold(h.x.mkt)}, ${h.k==='lo'?'at or below':'at or above'} your ${gold(h.at)} target`;
-  $('al').hidden=!hit.length;$('al').innerHTML=hit.map(h=>`<p><b>${h.k==='lo'?'Time to buy':'Time to sell'}:</b> <button class="il" data-open="${h.x.id}">${ico(h.x.id)}${esc(h.x.name)}</button> is ${gold(h.x.mkt)}, ${h.k==='lo'?'at or below':'at or above'} your ${gold(h.at)} target.</p>`).join('');
-  document.title=(hit.length?`(${hit.length}) `:'')+'Auction house timing';
+  const pl=planAlerts(),all=[...hit,...pl],fresh=all.filter(h=>!fired[h.key]);fired=Object.fromEntries(all.map(h=>[h.key,1]));const pnm=h=>listAnd(h.bad.map(o=>M.it.get(o.r.id)?.name||'An item')),ptx=h=>`${pnm(h)} no longer make${h.bad.length>1?'':'s'} money`;
+  const say=h=>h.p?`${ptx(h)}, in your plan ${h.p.title}`:`${h.x.name} is ${gold(h.x.mkt)}, ${h.k==='lo'?'at or below':'at or above'} your ${gold(h.at)} target`;
+  $('al').hidden=!all.length;$('al').innerHTML=hit.map(h=>`<p><b>${h.k==='lo'?'Time to buy':'Time to sell'}:</b> <button class="il" data-open="${h.x.id}">${ico(h.x.id)}${esc(h.x.name)}</button> is ${gold(h.x.mkt)}, ${h.k==='lo'?'at or below':'at or above'} your ${gold(h.at)} target.</p>`).join('')+pl.map(h=>`<p><b>Plan check-up:</b> ${esc(ptx(h))}, in “${esc(h.p.title)}”. <button class="il" data-gp="${esc(h.p.id)}">See what to do</button></p>`).join('');
+  document.title=(all.length?`(${all.length}) `:'')+'Auction house timing';
   if(fresh.length&&!quiet){beep();try{if(self.Notification&&Notification.permission==='granted')new Notification('Auction house alert',{body:fresh.map(say).join('\n')})}catch{}}}
 let ac;const beep=()=>{try{ac??=new AudioContext();for(const [i,f] of[660,880].entries()){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.08;o.connect(g).connect(ac.destination);o.start(ac.currentTime+i*.18);o.stop(ac.currentTime+i*.18+.15)}}catch{}};
 // Look for a new hourly price update while the page is open; reload only when there is one.
@@ -671,7 +671,7 @@ function viewNews(){
   $('p-news').querySelectorAll('[data-dn]').forEach(b=>b.onclick=()=>{notes.splice(+b.dataset.dn,1);save('notes',notes);render()})}
 
 // ---------- play hours panel ----------
-const resetPlans=()=>{canC=CL=null;if(M){M.rank=M.rtest=M.best=M.bestN=M.ncand=M.learn=M.chain=M.tables=M.own=M.advice=undefined}};
+const resetPlans=()=>{canC=CL=null;if(M){M.rank=M.rtest=M.best=M.bestN=M.ncand=M.learn=M.chain=M.tables=M.own=M.advice=M.checks=undefined}};
 function viewPlay(){
   const opt=(v,end)=>Array.from({length:24},(_,i)=>end?i+1:i).map(h=>`<option value="${h}" ${h===v?'selected':''}>${h===24?'midnight':h===0?'midnight':h===12?'noon':hr(h)}</option>`).join(''),names=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   const row=(k,label,q,del)=>`<div class="pr" data-row="${k}"><label class="chk"><input type="checkbox" data-f="on" ${q?'checked':''}> ${label}</label>${q?`<span class="ft"><select data-f="from" aria-label="${label}, from">${opt(q[0])}</select> to <select data-f="to" aria-label="${label}, to">${opt(q[1],1)}</select>${ANY(q)?' <small>any time</small>':q[1]<=q[0]?' <small>next day</small>':''}</span>`:'<span class="ft">Not playing</span>'}${del?`<button class="txt" data-del="${k}">Remove</button>`:''}</div>`;

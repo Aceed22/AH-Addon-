@@ -28,6 +28,17 @@ function save(R){const now=Math.floor(Date.now()/1000),sp=n=>R.find(r=>r.name===
   // Leaving out crafts with a cooldown: none left in any kind of plan, and everything else stays.
   const nc=await p.evaluate(()=>{const was=gp.nocd,f=(v,now)=>{gp.nocd=v;return craftCands(false,now)},cd=l=>l.filter(c=>c.P.cool||c.P.subs.some(s=>COOL[s.r.name])).length,n=f(false),y=f(true),t=f(true,true);gp.nocd=was;return [cd(n)>0,cd(y),cd(t),y.length===n.length-cd(n)]});
   assert.deepEqual(nc,[true,0,0,true],'crafts with a cooldown left out');await p.click('[data-t=plan]');await p.check('#pcd');assert.equal(await p.evaluate(()=>load('plan',{}).nocd),true);await p.uncheck('#pcd');
+  // Plan check-up: quiet at the prices a plan was made with, a warning when a craft's price falls, then swap, undo and keep.
+  const ck1=await p.evaluate(async()=>{const k0=plans,g0={...gp},al=fired;plans=[];gp.rep='';gp.goal='own';gp.ownw='';const o={},id=n=>RC.recipes.find(r=>r.name===n).product,F=id('Flask of Distilled Wisdom'),B=id('Mongoose Boots');gp.own=[{id:F,n:10},{id:B,n:2}];resetPlans();
+    const set=(i,f)=>{const x=M.it.get(i),w={mkt:x.mkt,minp:x.minp,h:M.hist[i]};x.mkt*=f;x.minp*=f;M.hist[i]=w.h.map(q=>q&&q.map((v,j)=>j===M.mk?v*f:v));return ()=>{x.mkt=w.mkt;x.minp=w.minp;M.hist[i]=w.h;M.fit.clear()}},bad=()=>{resetPlans();return [...checks().values()].flatMap(c=>c.bad.map(r=>r.r.id))};
+    // Start from prices at which both pay, whatever the market does today.
+    const up=[set(F,3),set(B,3)];resetPlans();await usePlan(ownPlan(),'own','Mine');o.calm=bad().length;const P=plans[0],profit=P.profit;o.same=Math.abs(checks().get(P.id).profit-profit)<=Math.abs(profit)*.1;
+    const dn=set(B,.05);o.warn=bad().join()===String(B);o.typed=P.sell.find(r=>r.id===B).n;checkAlerts(true);o.box=/Plan check-up:.*Mongoose Boots no longer makes money/.test($('al').textContent);o.out=plansOut()[0].craft.find(r=>r.id===B&&!r.sub).bad===1&&!plans[0].craft.some(r=>r.bad);
+    document.querySelector('#al [data-gp]').click();o.text=/no longer makes money/.test($('pls').innerText);
+    swapCraft(plans[0],B,{id:id('Flask of the Titans'),n:3});o.after=plans[0].sell.map(r=>[r.id,r.n]).sort((a,b)=>a[0]-b[0]).join()===[[F,10],[id('Flask of the Titans'),3]].sort((a,b)=>a[0]-b[0]).join()&&plans.length===1&&plans[0].goal==='own';swapBack();o.back=plans.length===1&&plans[0].sell.find(r=>r.id===B)?.n===2;
+    swapCraft(plans[0],B,null);o.gone=plans[0].sell.map(r=>r.id).join()===String(F);swapBack();plans[0].keep={[B]:1};recheck();o.kept=bad().length;
+    dn();up.forEach(f=>f());plans=k0;gp=g0;save('plan',gp);savePlans();resetPlans();checkAlerts(true);return o});
+  assert.deepEqual(ck1,{calm:0,same:true,warn:true,typed:2,box:true,out:true,text:true,after:true,back:true,gone:true,kept:0},'plan check-up');
   // Darkmoon decks: Faire dates, the sums for one deck and what to do at each point of the month.
   const df=await p.evaluate(()=>{const o={},d=DECKS[0],at=s=>T(s)+43200;o.when=faires(T('2026-11-01'),6).map(f=>dspan([f.mon,f.sun]));
     const keep=[...d.cards,d.deck].map(i=>[M.it.get(i),{...M.it.get(i)}]),h=M.hist[d.deck];d.cards.forEach(i=>Object.assign(M.it.get(i),{minp:1e5,qty:20}));Object.assign(M.it.get(d.deck),{minp:9e5,qty:20});

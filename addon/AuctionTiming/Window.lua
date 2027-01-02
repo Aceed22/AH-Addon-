@@ -53,10 +53,11 @@ PAGES.plan = { "My plans", "Interface\\Icons\\INV_Misc_Note_01", function()
   list:Head(plan.title, "Made " .. date("%a %d %b", plan.made))
   if ns.Ended(plan) then list:Note("This plan’s time is over, so its prices are out of date. Make a new one in the app.", C.hi) end
   list:Row({ icon = "Interface\\Icons\\INV_Misc_Coin_01", title = "Expected profit, after the auction cut", sub = "You spend " .. ns.Money(plan.spend), a = ns.Money(plan.profit), aColour = C.good })
+  if plan.bad and not ns.Ended(plan) then list:Note((plan.bad == 1 and "One item no longer makes" or num(plan.bad) .. " items no longer make") .. " money at the app’s latest prices. Open your plan in the app to swap or skip it.", C.hi) end
   list:Head("1. Buy", plan.craft and #plan.craft > 0 and "Materials" or "")
   for _, r in ipairs(plan.buy) do
     local left, want = ns.LeftToBuy(r), ns.Want(r)
-    list:Row({ item = r.id, title = num(want) .. " × " .. ns.Name(r.id), sub = (r.table and "Crafting table · " or "") .. r.when, a = ns.Money(r.max) .. " or less", b = left == 0 and "Done" or left < want and num(left) .. " left" or "each",
+    list:Row({ item = r.id, title = num(want) .. " × " .. ns.Name(r.id), sub = (r.table and "Crafting table · " or "") .. r.when, more = r.bad and "No longer makes money" or nil, a = ns.Money(r.max) .. " or less", b = left == 0 and "Done" or left < want and num(left) .. " left" or "each",
       frac = (want - left) / want, done = left == 0, onCheck = toggleDone("b" .. r.key, r) })
   end
   if #plan.buy == 0 then list:Note("You already own all the materials.") end
@@ -65,7 +66,7 @@ PAGES.plan = { "My plans", "Interface\\Icons\\INV_Misc_Note_01", function()
     local camp = false
     for _, r in ipairs(plan.craft) do
       local made = p.made[r.id] or 0
-      list:Row(craftable({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = stepLine(r), more = r.tn and "Place " .. (r.tn == 1 and an(r.st) or num(r.tn) .. " × " .. r.st) .. " first" or nil, a = made > 0 and num(math.min(made, r.n)) .. " made" or "", frac = made / r.n, done = p.done["c" .. r.id] or made >= r.n, onCheck = toggleDone("c" .. r.id, r) }, r, true))
+      list:Row(craftable({ item = r.id, title = num(r.n) .. " × " .. ns.Name(r.id), sub = stepLine(r), more = r.bad and "No longer makes money" or r.tn and "Place " .. (r.tn == 1 and an(r.st) or num(r.tn) .. " × " .. r.st) .. " first" or nil, a = made > 0 and num(math.min(made, r.n)) .. " made" or "", frac = made / r.n, done = p.done["c" .. r.id] or made >= r.n, onCheck = toggleDone("c" .. r.id, r) }, r, true))
       camp = camp or r.tn
     end
     if camp then list:Note("A crafting table stands for 15 minutes and everyone in your camp can use it. Put it next to a lit campfire, outside cities. Each character can place one camp item an hour.") end

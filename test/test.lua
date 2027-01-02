@@ -121,6 +121,7 @@ do
   ns.craft = { row = today.craft[1], spell = 17635, craft = true }; for _ = 1, 4 do fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 17635) end; run()
   eq(ns.Progress(today).made[13511], 3, "counts for the plan you clicked"); eq(ns.Progress(week).made[13511], 1, "the rest goes to the other"); ns.craft = {}
   today.till = NOW - 1; buy(13468, 1); eq(ns.Progress(today).bought["1"], 3, "an ended plan takes nothing"); eq(#ns.Going(), 1); ns.db.planId = "t"; ns.Show("plan"); run(); eq(texts():find("Ended", 1, true) ~= nil, true)
+  week.bad = 1; week.craft[1].bad = 1; ns.db.planId = "w"; ns.Show("plan"); run(); eq(texts():find("No longer makes money", 1, true) ~= nil, true, "check-up row"); dump(OUT .. "/ui-bad.json"); local bf = io.open(OUT .. "/ui-bad.json"); local bt = bf:read("*a"); bf:close(); eq(bt:find("One item no longer makes money", 1, true) ~= nil, true, "check-up note")
   ns.db.planId = "gone"; eq(ns.Plan(), today, "falls back"); fire("AUCTION_HOUSE_CLOSED")
 end
 ns.data = { items = {}, recipes = {}, best = {}, watch = {} }; for _, k in ipairs({ "plan", "shop", "mine", "own", "craft", "learn", "cd", "items", "profit" }) do ns.Show(k); run() end

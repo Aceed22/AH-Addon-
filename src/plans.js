@@ -51,7 +51,7 @@ function neutralToday(all){return neutralCands(all).map(c=>{const N=all.get(c.x.
 const planSecs=q=>(q.steps||[]).reduce((t,e)=>t+e.k*secsOf(e.r),0);
 
 // ---------- keeping, renaming and removing ----------
-const savePlans=()=>{save('plans',plans);CL=null;return push(1)};
+const savePlans=()=>{save('plans',plans);CL=null;recheck();return push(1)};
 // When a plan stops holding on to things: tonight for a plan for today, otherwise two days after its last selling day.
 function endsAt(p){const now=Date.now()/1000;if(isToday(p)){const d=local(now);return Math.max(now+hoursToday()*3600,now+(24-d.getUTCHours()+3)*3600)}return Math.max(now+7*DAY,...p.sell.map(r=>r.from+3*DAY))}
 const planTitle=ty=>gp.goal==='own'?ownTitle():gp.goal==='today'?`Make gold today, ${day(Date.now()/1000-DAY/2)}`:`${PT[ty][0]} with ${gold(+gp.gold*1e4)}`;
@@ -64,13 +64,14 @@ function planLine(p){const g=progOf(p),n=(l,f)=>l.filter(f).length,b=n(p.buy,r=>
 let openPlan=null;
 function planList(){const el=$('pls');if(!el)return;const l=here(),held=claims().gold;
   const away=plans.length-l.length;el.innerHTML=(!l.length?'':`<h3 class="ph2">Your plans</h3>${l.map(p=>{const g=progOf(p),li=(a,f)=>`<ul class="mk">${a.map(f).join('')}</ul>`,nm=id=>{const x=M.it.get(id);return x?il(id,x.name):'Item '+id};
-    return `<details class="pl" data-pl="${esc(p.id)}" ${openPlan===p.id?'open':''}><summary><b>${esc(p.title)}</b> <span class="lv">${over(p)?'Ended':isToday(p)?'Today':p.goal==='own'?'Your own':p.goal==='faire'?'Darkmoon':'This week'}</span><span class="upp gd">${gold(p.profit)} profit</span><small>${esc(PT[p.type]?.[0]||'Buy low, sell at the Faire')}, made ${DAYMADE(p)}${D?'. '+(t=>t[0].toUpperCase()+t.slice(1))(planLine(p)):''}</small></summary>
+    return `<details class="pl" data-pl="${esc(p.id)}" ${openPlan===p.id?'open':''}><summary><b>${esc(p.title)}</b> <span class="lv">${over(p)?'Ended':isToday(p)?'Today':p.goal==='own'?'Your own':p.goal==='faire'?'Darkmoon':'This week'}</span>${(c=>c?.bad.length?` <span class="sig s">${c.bad.length} no longer pay${c.bad.length>1?'':'s'}</span>`:'')(checks().get(p.id))}<span class="upp gd">${gold(p.profit)} profit</span><small>${esc(PT[p.type]?.[0]||'Buy low, sell at the Faire')}, made ${DAYMADE(p)}${D?'. '+(t=>t[0].toUpperCase()+t.slice(1))(planLine(p)):''}</small></summary>
     <div class="acts"><label class="num">Name <input data-nm value="${esc(p.title)}" maxlength="60"></label>${p.goal==='own'?'<button class="txt" data-ed>Change what it makes</button>':''}<button class="txt" data-rm>Remove this plan</button></div>
+    ${checkHtml(p)}
     ${p.buy.length?`<h4>Buy</h4>${li(p.buy,r=>`<li><b>${r.n.toLocaleString()} × ${nm(r.id)}</b>, up to ${gold(r.max)} each. ${esc(r.when)}.${g.bought[r.key]?` Bought ${Math.min(r.n,g.bought[r.key]).toLocaleString()}.`:''}</li>`)}`:''}
     ${p.craft?.length?`<h4>Craft</h4>${li(p.craft,r=>`<li><b>${r.n.toLocaleString()} × ${nm(r.id)}</b>${r.who?' on '+esc(r.who):''}.${r.st?` Needs ${esc(a_(r.st))}.`:''}${g.made[r.id]?` Made ${Math.min(r.n,g.made[r.id]).toLocaleString()}.`:''}</li>`)}`:''}
     <h4>Sell</h4>${li(p.sell,r=>`<li><b>${r.n.toLocaleString()} × ${nm(r.id)}</b>, about ${gold(r.price)} each. ${esc(r.when)}.</li>`)}</details>`}).join('')}
   <p class="cap">A new plan leaves alone the materials, cooldowns and sales these still need${held>1e4?`. They still need about ${gold(held)}, so don’t count that gold twice`:''}. To change a plan, pick it under “Save as” and generate again.${l.some(p=>p.goal==='faire')?' Darkmoon plans change on the Darkmoon tab.':''}</p>`)+(away?`<p class="cap">You have ${away} more plan${away>1?'s':''} for another auction house. Switch to it at the top to see ${away>1?'them':'it'}.</p>`:'');
-  el.querySelectorAll('[data-pl]').forEach(d=>{const p=plans.find(q=>q.id===d.dataset.pl);d.ontoggle=()=>{if(d.open)openPlan=p.id;else if(openPlan===p.id)openPlan=null};
+  el.querySelectorAll('[data-pl]').forEach(d=>{const p=plans.find(q=>q.id===d.dataset.pl);d.ontoggle=()=>{if(d.open)openPlan=p.id;else if(openPlan===p.id)openPlan=null};checkBind(d,p);
     d.querySelector('[data-nm]').onchange=e=>{const v=e.target.value.trim();if(v){p.title=v;p.named=1}savePlans();planList();repList()};
     if(p.goal==='own')d.querySelector('[data-ed]').onclick=()=>{ownEdit(p);openPlan=null;viewPlan();$('oi').focus()};
     d.querySelector('[data-rm]').onclick=e=>{if(!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent='Remove it for good?';return}plans=plans.filter(q=>q!==p);if(gp.rep===p.id)gp.rep='';savePlans();viewPlan()}})}
@@ -91,7 +92,7 @@ function ownCraft({id,n},now){
   const q=P.r.qty,cost=now||P.cost==null?P.mats.reduce((t,m)=>t+m.q*m.lvl,0):P.cost,b=buyAt(P),s=sellAt(P,b),c={x,P,asked:n,n:Math.ceil(n/q)*q,step:q,cost,sale:P.sale,cut:P.cut,base:P.base,conf:1,vol:volume(x,steady(P.pt),null,q),bd:b??today0(),any:!now&&b==null,sd:s??b??today0(),sany:s==null,fixed:1,known,...(now?{now:1,later:1}:{})};
   if(P.cool>=20){const k=c.n/q,w=Math.max(1,P.crew.length);if(k>w||P.crew.some(u=>readyAt(u,P.r)>Date.now()/1000)){c.done=doneAt(c.bd,Math.ceil(k/w),P.cool,P.crew,P.r);c.sd=c.sany?c.done:nextDay(P.pt.sell,c.done)}}
   return c}
-function ownPlan(){const now=gp.ownw!=='days',out=ownList().map(o=>ownCraft(o,now)).filter(Boolean);if(!out.length)return {out:[]};
+function ownPlan(list=ownList(),now=gp.ownw!=='days'){const out=list.map(o=>ownCraft(o,now)).filter(Boolean);if(!out.length)return {out:[]};
   const f=finish({out}),sum=g=>out.reduce((t,c)=>t+c.n*g(c),0),gross=sum(c=>c.sale),cut=sum(c=>c.sale*c.base),dep=sum(c=>c.sale*(c.cut-c.base));
   return {...f,out,own:1,now,cost:f.cost,gross,cut,dep,profit:gross-cut-dep-f.cost,left:0,gold:f.cost,k:out.length,cands:out}}
 function ownNotes(q){const o=[],cl=claims();
@@ -105,7 +106,7 @@ function ownNotes(q){const o=[],cl=claims();
     const other=cl.sell.filter(s=>s.id===c.x.id&&!s.ne).reduce((t,s)=>t+s.n,0),w=volWarn(c.n+other,c.vol,nm);if(w)o.push((other?`Your other plans sell ${other.toLocaleString()} ${nm} too. `:`${nm}: `)+w[0].toLowerCase().repeat(other?0:1)+(other?w:w.slice(1)))}
   for(const e of q.buys.flatMap(w=>w.items)){const s=M.it.get(e.id)?.qty;if(!e.own&&s!=null&&e.n>s*.3)o.push(`${e.name}: you need ${e.n.toLocaleString()} and ${s.toLocaleString()} ${s===1?'is':'are'} listed, so ${e.n>s?'you can’t buy them all at once.':'you’ll push the price up.'}`)}
   return o}
-const ownTitle=()=>{const t=ownList().map(o=>`${o.n} ${M.it.get(o.id)?.name||''}`).join(', ');return t.length>58?t.slice(0,57)+'…':t};
+const ownTitle=(l=ownList())=>{const t=l.map(o=>`${o.n} ${M.it.get(o.id)?.name||''}`).join(', ');return t.length>58?t.slice(0,57)+'…':t};
 const ownForm=()=>`<form id="of" onsubmit="return false"><label>What to make <input id="oi" list="ol" autocomplete="off" placeholder="10 Mongoose Boots"></label><datalist id="ol">${craftables().filter(x=>!anyCrew()||M.by.get(x.id).some(canMake)).map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist><label>How many <input id="on" type="number" min="1" max="9999" step="1" placeholder="1"></label><button class="btn" id="oa">Add</button></form><p id="om" role="status"></p><div id="ow"></div>`;
 // draw: works the plan out again after every change.
 function ownBind(draw){const rows=()=>{const l=ownList();$('ow').innerHTML=l.length?`<ul class="ol">${l.map((o,i)=>`<li><input type="number" min="1" max="9999" step="1" value="${o.n}" data-oc="${i}" aria-label="How many ${esc(M.it.get(o.id)?.name||'')}"> <b>${il(o.id,M.it.get(o.id)?.name||'Item '+o.id)}</b> <button class="txt" data-ox="${i}" aria-label="Remove ${esc(M.it.get(o.id)?.name||'')}">Remove</button></li>`).join('')}</ul>`:'<p>Nothing picked yet.</p>';

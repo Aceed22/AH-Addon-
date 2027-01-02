@@ -32,13 +32,13 @@ const saveChars=()=>{save('chars',cc);resetPlans();render();push()};
 document.addEventListener('change',e=>{const k=e.target.dataset?.ch;if(k){if(e.target.checked)delete cc.off[k];else cc.off[k]=1;saveChars()}});
 
 // The plan you chose, in the shape the addon reads.
-function usePlan(q,ty,title){const buy=[],cr=!!q.out[0].P;let k=0;
+function usePlan(q,ty,title,fix){const buy=[],cr=!!q.out[0].P;let k=0;
   const add=(id,n,have,max,any,ts,table)=>buy.push({key:String(++k),id,n,own:have,max:Math.ceil(max),when:q.now?'Today':any?'Any day, from now':span(ts),from:any?0:ts,...(table?{table:1}:{})});
   if(cr)for(const g of q.buys)for(const e of g.items){if(e.t>0)add(e.id,e.n,e.have,e.each,g.any,g.ts,e.table)}
   else for(const c of [...q.out].sort((a,b)=>a.bd-b.bd))add(c.x.id,c.n,0,c.cost,c.any,c.bd);
-  return addPlan({id:String(Date.now()),title,type:ty,goal:q.own?'own':q.now?'today':'week',...(q.own?{ownw:gp.ownw||''}:{}),made:Math.floor(Date.now()/1000),house:S.region+M.house,spend:Math.round(q.cost-(q.have||0)),profit:Math.round(q.profit),where:ty==='neutral'||ty==='ncraft'?'Neutral auction house':'On '+facName(),
+  const np={id:String(Date.now()),title,type:ty,goal:q.own?'own':q.now?'today':'week',...(q.own?{ownw:gp.ownw||''}:{}),made:Math.floor(Date.now()/1000),house:S.region+M.house,spend:Math.round(q.cost-(q.have||0)),profit:Math.round(q.profit),where:ty==='neutral'||ty==='ncraft'?'Neutral auction house':'On '+facName(),
     buy:buy.filter(b=>b.n>0),craft:cr?craftRows(q):[],
-    sell:[...q.out].sort((a,b)=>a.sd-b.sd).map(c=>({id:c.x.id,n:c.n,price:Math.round(c.sale),v:c.vol.guess?0:Math.max(.1,+c.vol.day.toFixed(1)),when:c.now&&!c.later?'Today, as soon as you have them':c.sany?'Any day, once you have them':span(c.sd),from:c.sd,...(c.sany?{any:1}:{})}))})}
+    sell:[...q.out].sort((a,b)=>a.sd-b.sd).map(c=>({id:c.x.id,n:c.n,price:Math.round(c.sale),v:c.vol.guess?0:Math.max(.1,+c.vol.day.toFixed(1)),when:c.now&&!c.later?'Today, as soon as you have them':c.sany?'Any day, once you have them':span(c.sd),from:c.sd,...(c.sany?{any:1}:{})}))};fix?.(np);return addPlan(np)}
 // How many uses of a cooldown a step takes from each character. '*' when we don't know who makes it.
 function usesIn(e){const cool=COOL[e.r.name];if(!(cool>=20))return {};const l=(e.last&&e.c?.P.crew)||who(e.r),o={};if(!l.length)return {cu:{'*':e.k}};
   let n=e.k;const max=new Map(l.map(c=>[c,freeOf(c,e.r,cool)]));while(n>0){const c=l.filter(c=>(o[c.key]||0)<max.get(c)).sort((a,b)=>(o[a.key]||0)-(o[b.key]||0))[0];if(!c)break;o[c.key]=(o[c.key]||0)+1;n--}return {cu:o}}
@@ -62,7 +62,7 @@ async function exportData(){
     o.b=a?a.txt:wn(F.t.buy);o.s=b?b.txt:wn(F.t.sell);o.lo=Math.round(F.cost);o.hi=Math.round(F.sale)}
   for(const r of RC.recipes)if(r.product&&r.spell&&M.it.has(r.product))recipes[r.spell]={p:r.product,q:r.qty,r:r.reagents.flat(),n:r.name,f:r.profession,...(COOL[r.name]?{c:COOL[r.name]}:{}),...(r.tool?{t:r.tool,k:r.skill}:{}),...stationFor(r)};
   const best=ranked(false).filter(P=>!hiddenCraft(P)&&P.profit>0&&P.r.spell).sort((a,b)=>b.profit*b.n-a.profit*a.n).slice(0,40).map(P=>({s:P.r.spell,p:Math.round(P.profit),n:P.n,...(P.vol.guess?{}:{v:Math.max(.1,+P.vol.day.toFixed(1))}),...(P.subs.length?{m:P.subs.map(s=>s.id)}:{}),b:P.mt&&P.mt.level!=='weak'?wn(P.mt.buy):'any day',t:P.pt&&P.pt.level!=='weak'?wn(P.pt.sell):'any day'}));
-  return D.write({v:1,made:M.ts,house:S.faction==='neutral'?'Neutral':facName(),zone:zname(),cut:M.cut,items,recipes,best,learn:learnOut(),own:ownOut(),hrs:listHours(),watch,...(l=>l.length?{plan:l[0],plans:l}:{})(here())})}
+  return D.write({v:1,made:M.ts,house:S.faction==='neutral'?'Neutral':facName(),zone:zname(),cut:M.cut,items,recipes,best,learn:learnOut(),own:ownOut(),hrs:listHours(),watch,...(l=>l.length?{plan:l[0],plans:l}:{})(plansOut())})}
 
 // Profit from the auction mail the addon read.
 function profitOf(since){
