@@ -1,0 +1,8 @@
+// node test/live.js "<installed app>" <its version> <newest version>: on Windows, updates a published copy from the real download page.
+const {_electron}=require('playwright-core'),fs=require('fs'),os=require('os'),path=require('path'),assert=require('assert'),{execFileSync}=require('child_process');
+const [,,exe,old,now]=process.argv,tmp=fs.mkdtempSync(path.join(os.tmpdir(),'at-')),wait=ms=>new Promise(r=>setTimeout(r,ms)),ps=c=>execFileSync('powershell',['-NoProfile','-Command',c]).toString().trim(),ver=()=>{try{return ps(`(Get-Item '${exe}').VersionInfo.ProductVersion`)}catch{return ''}};
+(async()=>{assert(ver().startsWith(old),`expected ${old} installed, found ${ver()}`);const env={...process.env,AT_DATA:path.join(tmp,'data'),AT_ROOT:tmp};delete env.AT_FEED;
+  const app=await _electron.launch({executablePath:exe,timeout:60000,env}),win=await app.firstWindow(),b=win.locator('header button',{hasText:'Check for updates'});await b.waitFor({timeout:60000});
+  const gone=new Promise(r=>app.process().once('exit',r));let said='';await b.click();const t=setInterval(()=>win.textContent('#updt').then(s=>{if(s&&s!==said)console.log(said=s)},()=>{}),500);
+  await Promise.race([gone,wait(240000).then(()=>{throw Error('it did not close to update. It said: '+said)})]);clearInterval(t);
+  for(let k=0;!ver().startsWith(now)&&k<60;k++)await wait(2000);assert(ver().startsWith(now),`still ${ver()}`);console.log(`Published ${old} updated itself to ${now}`);await wait(3000);ps("Get-Process 'Auction Timing' -ErrorAction SilentlyContinue | Stop-Process -Force");process.exit(0)})().catch(e=>{console.error('FAILED',e);process.exit(1)});

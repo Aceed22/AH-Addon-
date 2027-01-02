@@ -103,8 +103,8 @@ const L0=()=>(dk.saves||[]).some(s=>Object.keys(s.db?.sales||{}).length);
 
 // ---------- newer versions of the app ----------
 const updSay=(t,wait)=>{$('upd').hidden=!t;$('updt').textContent=t||'';$('updx').hidden=!!wait};
-if(D?.check){$('up').hidden=false;$('updx').onclick=()=>updSay('');D.onUpdating(t=>updSay(t,1));D.news().then(n=>{if(n)updSay(n.message||n.error)});
-  $('up').onclick=async()=>{const b=$('up');b.disabled=true;let r;try{r=await D.check()}catch{r={error:'The update didn’t work. Try again.'}}if(r.installing)return;b.disabled=false;updSay(r.message||r.error)}}
+if(D?.check){$('cfu').hidden=false;$('updx').onclick=()=>updSay('');D.onUpdating(t=>updSay(t,1));D.news().then(n=>{if(n)updSay(n.message||n.error)});
+  $('cfu').onclick=async()=>{const b=$('cfu');b.disabled=true;let r;try{r=await D.check()}catch{r={error:'The update didn’t work. Try again.'}}if(r.installing)return;b.disabled=false;updSay(r.message||r.error)}}
 
 // ---------- start ----------
 if(!D&&(S.tab==='chars'||S.tab==='own'))S.tab='item';

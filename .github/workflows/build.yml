@@ -67,3 +67,22 @@ jobs:
           F="dist/Auction-Timing-Setup.exe auction-timing-update.json dist/latest.yml"
           if gh release view "$V" >/dev/null 2>&1; then gh release upload "$V" $F --clobber
           else gh release create "$V" $F --title "Auction Timing $V" --notes "Download Auction-Timing-Setup.exe and run it. Already have version 1.10.0 or newer? Press Check for updates in the app instead."; fi
+      # The real thing: install the version published before this one, press its button and see that it becomes this one.
+      - name: Update the previous release from the download page
+        if: github.ref_name == github.event.repository.default_branch
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+          GH_REPO: Aceed22/auction-timing-downloads
+        run: |
+          if (-not $env:GH_TOKEN) { exit 0 }
+          $now = node -p "require('./package.json').version"
+          $old = gh release list --json tagName --jq '.[].tagName' | Where-Object { $_ -ne "v$now" } | Select-Object -First 1
+          if (-not $old) { exit 0 }
+          Get-Process 'Auction Timing' -ErrorAction SilentlyContinue | Stop-Process -Force
+          gh release download $old -p Auction-Timing-Setup.exe -D old
+          Start-Process old/Auction-Timing-Setup.exe -ArgumentList '/S' -Wait
+          Get-Process 'Auction Timing' -ErrorAction SilentlyContinue | Stop-Process -Force
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Auction Timing.exe' | Select-Object -First 1
+          node test/live.js $exe.FullName $old.TrimStart('v') $now
+          if ($LASTEXITCODE) { exit 1 }
