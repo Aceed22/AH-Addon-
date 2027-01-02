@@ -102,7 +102,7 @@ function nowVs(id){const x=M.it.get(id),p=prices(id);if(!p||!x)return null;const
 // Hourly points come for 7 days. Keep what we have seen so the hour pattern firms up over time.
 async function hoursOf(id){
   const key=M.house+S.region+id;if(M.hours.has(id))return M.hours.get(id);
-  const h=M,r=await get(`/history/${id}?region=${S.region}&house=${M.house}&period=7d`);
+  const h=M,r={points:await pointsOf(id,M.house,'7d').p};
   const old=load('h.'+key,[]),m=new Map(old.map(p=>[p[0],p]));for(const p of r.points)if(p[2])m.set(p[0],[p[0],0,p[2]]);
   const all=[...m.values()].sort((a,b)=>a[0]-b[0]).slice(-24*42);if(watch.includes(id))save('h.'+key,all);
   let fell=0;for(let i=1;i<r.points.length;i++)if(r.points[i][0]-r.points[i-1][0]<=7200)fell+=Math.max(0,r.points[i-1][4]-r.points[i][4]);
@@ -254,25 +254,51 @@ function bars(e,lab,buy,sell,cls=''){
   const m=Math.max(.02,...e.map(Math.abs));
   return `<div class="bars ${cls}" style="--n:${e.length}">`+e.map((v,i)=>{const h=Math.abs(v)/m*36;
     return `<div class="b" tabindex="0" data-tip="${esc(lab(i,1))}: ${pct(v,1)} against its average"><span class="c"><i class="${v<0?'lo':'hi'}${i===buy||i===sell?' on':''}" style="height:${Math.max(1,h)}%;${v<0?'top':'bottom'}:50%"></i>${cls?'':`<em style="${v<0?'top':'bottom'}:calc(50% + ${h}% + 3px)">${pct(v,Math.abs(v)<.1?1:0)}</em>`}</span><small>${lab(i)}</small></div>`}).join('')+'</div>'}
+// Price chart. One week or less is drawn from hourly prices, anything longer from daily averages.
+const RANGES={d1:['1 day',1],d3:['3 days',3],w1:['1 week',7],m1:['1 month',30],m3:['3 months',90],y1:['1 year',365],all:['Since launch',1e5]};
+let range=load('range','all');if(!RANGES[range])range='all';
+// [ts, minp, mkt, med, qty] for one item, kept until the prices refresh. v is there once it has loaded.
+function pointsOf(id,house,period){const m=M,k=[id,house,period].join(),c=m.raw??=new Map();if(!c.has(k)){const o={p:get(`/history/${id}?region=${S.region}&house=${house}&period=${period}`).then(r=>o.v=r.points)};o.p.catch(()=>c.delete(k));c.set(k,o)}return c.get(k)}
+const rangeBar=()=>`<div class="rg" role="group" aria-label="How far back the chart goes">${Object.entries(RANGES).map(([k,[t]])=>`<button data-rg="${k}" aria-pressed="${k===range}">${t}</button>`).join('')}</div>`;
+document.addEventListener('click',e=>{const k=e.target.dataset?.rg;if(!k||!M)return;range=k;save('range',k);document.querySelectorAll('[data-rg]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.rg===k));drawLine($('ln'),M.it.get(S.item))});
 function drawLine(svg,x){
-  const nz=neut[x.id]&&M.neu.get(x.id),nv=nz?despike(nz.p):null;$('lk').hidden=!nv;
-  const p=prices(x.id,1),d=M.allDays,W=svg.clientWidth,H=230,L=56,R=12,Tp=34,B=24;if(!W||!p)return;
-  const v=despike(p),ok=v.filter(a=>a!=null);if(!ok.length){svg.innerHTML='';return}
-  const first=v.findIndex(a=>a!=null),hi93=a=>{const z=a.filter(q=>q!=null).sort((p,q)=>p-q);return z.length?z[Math.floor(z.length*.93)]*1.25:0},top=Math.max(hi93(v),x.mkt*1.1,nv?hi93(nv):0);
-  const X=i=>L+(i-first)/(d.length-1-first||1)*(W-L-R),Y=a=>Tp+(1-Math.min(a,top)/top)*(H-Tp-B);
-  const trace=z=>{let o='',pen=0;z.forEach((a,i)=>{if(a==null||i<first){pen=0;return}o+=(pen?'L':'M')+X(i).toFixed(1)+' '+Y(a).toFixed(1);pen=1});return o},path=trace(v);
-  const ev=[...new Map(NEWS.filter(e=>e.step&&!e.all&&hits(e,x)).map(e=>[e.step,e])).values()].map(e=>({e,i:d.indexOf(T(e.step))})).filter(o=>o.i>first).sort((a,b)=>a.i-b.i);
-  const every=W<520?14:7;
+  const m=M,W=svg.clientWidth,H=230,L=62,R=12,Tp=34,B=24,days=RANGES[range][1],hourly=days<=7,wantN=!!(neut[x.id]&&m.nhouse),note=$('lnn'),say=t=>{if(note)note.textContent=t};if(!W)return;
+  const blank=t=>{svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle">${esc(t)}</text>`;svg.onpointermove=svg.onpointerleave=null;$('evkey').innerHTML='';say('')};
+  // Points as [time, price], with null where nothing was listed.
+  let v,nv=null;const far=!hourly&&days>90&&m.allDays.length>=88;
+  if(hourly||far){const period=hourly?'7d':'all',a=pointsOf(x.id,m.house,period),b=wantN?pointsOf(x.id,m.nhouse,period):null,wait=[a,b].filter(o=>o&&!o.v);
+    if(wait.length){blank('Loading prices…');const was=range,same=()=>M===m&&S.tab==='item'&&S.item===x.id&&range===was;Promise.all(wait.map(o=>o.p)).then(()=>{if(same())drawLine($('ln'),x)},()=>{if(same())blank('These prices didn’t load. Press the button again to retry.')});return}
+    const pick=o=>o.v.map(q=>[q[0],q[2]||null]);v=pick(a);nv=b&&pick(b)}
+  else{const at=p=>m.allDays.map((t,i)=>[t,p[i]??null]),p=prices(x.id,1),nz=wantN?m.neu.get(x.id):null;if(!p)return blank('No past prices for this item yet.');v=at(p);nv=nz?at(nz.p):null}
+  const end=Math.max(...[...v,...(nv||[])].map(q=>q[0])),from=end-days*DAY,start=v.find(q=>q[1]!=null)?.[0],clip=z=>z.filter(q=>q[0]>=from&&(start==null||q[0]>=start));v=clip(v);nv=nv&&clip(nv);
+  $('lk').hidden=!nv;const ok=v.filter(q=>q[1]!=null);if(!ok.length)return blank(`Nothing listed in this time.`);
+  const t0=Math.min(v[0][0],nv?.[0]?.[0]??Infinity),t1=end;
+  say(hourly?'':days<1e5&&start!=null&&from<start-DAY?`Prices for this item start on ${fmt(start+DAY/2,{month:'short',day:'numeric',year:'numeric'})}, so this shows everything since then.`:'');
+  const vals=[...v,...(nv||[])].map(q=>q[1]).filter(a=>a!=null),most=Math.max(...vals),least=Math.min(...vals),usual=Math.max(...[v,nv||[]].map(z=>{const a=z.map(q=>q[1]).filter(a=>a!=null).sort((p,q)=>p-q);return a.length?a[Math.floor(a.length*.93)]:0}));
+  // The scale reaches the highest price. Only a price far above the rest is cut off at the top, and then it is labelled with what it really was.
+  // Over a week or less the scale starts near the lowest price, as small moves matter there.
+  const want=most<=usual*2.5?most:usual*1.25,low=hourly&&least>want*.3?Math.max(0,least-Math.max(want-least,want*.02)*.15):0,mag=10**Math.floor(Math.log10(Math.max(4,want-low)/4)),step=Math.max(1,[1,2,5,10].map(k=>k*mag).find(s=>(want-low)/s<=5)||10*mag),bot=step*Math.floor(low/step+1e-9),top=Math.max(bot+step,step*Math.ceil(want/step-1e-9));
+  if(hourly)say(`Hourly prices.${bot?` The scale starts at ${gold(bot)}, not zero.`:''}`);
+  const X=t=>L+(t-t0)/(t1-t0||1)*(W-L-R),Y=a=>Tp+(1-(Math.min(a,top)-bot)/(top-bot))*(H-Tp-B);
+  const trace=z=>{let o='',pen=0;for(const [t,a] of z){if(a==null){pen=0;continue}o+=(pen?'L':'M')+X(t).toFixed(1)+' '+Y(a).toFixed(1);pen=1}return o};
+  const ev=[...new Map(NEWS.filter(e=>e.step&&!e.all&&hits(e,x)).map(e=>[e.step,e])).values()].map(e=>({e,t:T(e.step)})).filter(o=>o.t>t0&&o.t<=t1).sort((a,b)=>a.t-b.t);
+  // Time labels: round hours for a day or three, days after that. About one for every 70 pixels at most.
+  const room=Math.max(2,Math.floor((W-L-R)/78)),ticks=[];
+  if(days<=3){const gap=[1,2,3,4,6,12,24].find(h=>(t1-t0)/3600/h<=room)||24;for(let t=Math.ceil(t0/3600)*3600;t<=t1;t+=3600){const h=local(t).getUTCHours();if(h%gap===0)ticks.push([t,h===0?`${wday(t)} ${fmt(t,{day:'numeric'})}`:clock(t)])}}
+  else if(hourly){for(let t=Math.ceil(t0/3600)*3600;t<=t1;t+=3600)if(local(t).getUTCHours()===0)ticks.push([t,`${wday(t)} ${fmt(t,{day:'numeric'})}`])}
+  else{const n=Math.round((t1-t0)/DAY),gap=[1,2,7,14,28,56,91,182].find(g=>n/g<=room)||365;for(let t=t1;t>=t0;t-=gap*DAY)ticks.push([t,fmt(t+DAY/2,n>300?{month:'short',year:'2-digit'}:{month:'short',day:'numeric'})])}
+  const cut=[];for(const z of [v,nv||[]])for(const [t,a] of z)if(a>top){const o=cut.find(c=>Math.abs(X(c.t)-X(t))<80);if(!o)cut.push({t,a});else if(a>o.a){o.t=t;o.a=a}}
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
-  svg.innerHTML=[0,.5,1].map(k=>`<line class="gr" x1="${L}" x2="${W-R}" y1="${Y(top*k)}" y2="${Y(top*k)}"/><text x="${L-6}" y="${Y(top*k)+4}" text-anchor="end">${gold(top*k).split(' ')[0]}</text>`).join('')
-    +d.map((t,i)=>i>=first&&(d.length-1-i)%every===0?`<text x="${X(i)}" y="${H-5}" text-anchor="${i===d.length-1?'end':'middle'}">${fmt(t+DAY/2,{month:'short',day:'numeric'})}</text>`:'').join('')
-    +ev.map((o,k)=>`<line class="ev" x1="${X(o.i)}" x2="${X(o.i)}" y1="${Tp-6}" y2="${H-B}"/><circle class="evd" cx="${X(o.i)}" cy="${Tp-15}" r="9"/><text class="evn" x="${X(o.i)}" y="${Tp-11}" text-anchor="middle">${k+1}</text>`).join('')
-    +(nv?`<path class="ln n" d="${trace(nv)}"/>`:'')+`<path class="ln" d="${path}"/><line class="cx" y1="${Tp}" y2="${H-B}" visibility="hidden"/><circle class="cd" r="5" visibility="hidden"/>`;
-  $('evkey').innerHTML=ev.map((o,k)=>`<li><b>${k+1}</b> ${day(T(o.e.step))}: <a href="${o.e.src}" target="_blank" rel="noopener">${esc(o.e.t)}</a></li>`).join('');
-  const cx=svg.querySelector('.cx'),cd=svg.querySelector('.cd');
-  svg.onpointermove=q=>{const b=svg.getBoundingClientRect(),i=Math.max(first,Math.min(d.length-1,Math.round((q.clientX-b.left-L)/(W-L-R)*(d.length-1-first)+first)));
-    if(v[i]==null)return;for(const[a,z]of[['x1',X(i)],['x2',X(i)],['visibility','visible']])cx.setAttribute(a,z);cd.setAttribute('cx',X(i));cd.setAttribute('cy',Y(v[i]));cd.setAttribute('visibility','visible');
-    tip(`${day(d[i])}: ${gold(p[i])}${nz?`, neutral ${nz.p[i]==null?'not listed':gold(nz.p[i])}`:''}`,q.clientX,b.top+Y(v[i]))};
+  svg.innerHTML=Array.from({length:Math.round((top-bot)/step)+1},(_,k)=>bot+k*step).map(k=>`<line class="gr" x1="${L}" x2="${W-R}" y1="${Y(k)}" y2="${Y(k)}"/><text class="ya" x="${L-6}" y="${Y(k)+4}" text-anchor="end">${k?gold(k):'0'}</text>`).join('')
+    +ticks.map(([t,s])=>{const a=X(t);return `<text x="${a}" y="${H-5}" text-anchor="${a>W-R-26?'end':a<L+20?'start':'middle'}">${s}</text>`}).join('')
+    +ev.map((o,k)=>`<line class="ev" x1="${X(o.t)}" x2="${X(o.t)}" y1="${Tp-6}" y2="${H-B}"/><circle class="evd" cx="${X(o.t)}" cy="${Tp-15}" r="9"/><text class="evn" x="${X(o.t)}" y="${Tp-11}" text-anchor="middle">${k+1}</text>`).join('')
+    +(nv?`<path class="ln n" d="${trace(nv)}"/>`:'')+`<path class="ln" d="${trace(v)}"/><line class="cx" y1="${Tp}" y2="${H-B}" visibility="hidden"/><circle class="cd" r="5" visibility="hidden"/>`
+    +cut.map(c=>{const e=X(c.t)>W-110;return `<path class="up" d="M${X(c.t)-5} ${Tp}l5 -8l5 8z"/><text class="upt" x="${X(c.t)+(e?-9:9)}" y="${Tp-3}" text-anchor="${e?'end':'start'}">up to ${gold(c.a)}</text>`}).join('');
+  $('evkey').innerHTML=ev.map((o,k)=>`<li><b>${k+1}</b> ${day(o.t)}: <a href="${o.e.src}" target="_blank" rel="noopener">${esc(o.e.t)}</a></li>`).join('');
+  const cx=svg.querySelector('.cx'),cd=svg.querySelector('.cd'),nAt=new Map(nv||[]);
+  svg.onpointermove=q=>{const b=svg.getBoundingClientRect(),t=t0+(q.clientX-b.left-L)/(W-L-R)*(t1-t0),o=ok.reduce((a,c)=>Math.abs(c[0]-t)<Math.abs(a[0]-t)?c:a),at=X(o[0]);
+    for(const[a,z]of[['x1',at],['x2',at],['visibility','visible']])cx.setAttribute(a,z);cd.setAttribute('cx',at);cd.setAttribute('cy',Y(o[1]));cd.setAttribute('visibility','visible');
+    tip(`${hourly?fmt(o[0],{weekday:'short',month:'short',day:'numeric',hour:'numeric'}):day(o[0])}: ${gold(o[1])}${nv?`, neutral ${nAt.get(o[0])==null?'not listed':gold(nAt.get(o[0]))}`:''}`,q.clientX,b.top+Y(o[1]))};
   svg.onpointerleave=()=>{cx.setAttribute('visibility','hidden');cd.setAttribute('visibility','hidden');tip()}}
 function tip(t,x,y){const e=$('tip');e.hidden=!t;if(t){e.textContent=t;e.style.left=Math.min(innerWidth-e.offsetWidth-8,Math.max(8,x-e.offsetWidth/2))+'px';e.style.top=Math.max(8,y-e.offsetHeight-12)+'px'}}
 
@@ -302,7 +328,7 @@ function viewItem(){
   <div id="neu"></div><div id="flip"></div><div id="craft"></div>
   <div class="two"><section><h3>By day of the week</h3>${t?bars([1,2,3,4,5,6,0].map(j=>t.e[j]),i=>wn((i+1)%7).slice(0,3),(t.buy+6)%7,(t.sell+6)%7):'<p>Not enough days yet.</p>'}<p class="cap">Against the item’s own average, with the general trend and hotfix drops taken out. Each bar is a 24-hour window that starts at ${clock(today0())} ${esc(zname())}, because the price source averages its days that way.</p></section>
   <section><h3>By hour, ${esc(zname())}</h3><div id="hb"><p>Loading…</p></div></section></div>
-  <section><h3>Price since launch</h3><p id="lk" class="lk" hidden><span><i></i>${esc(S.faction==='horde'?'Horde':'Alliance')}</span><span><i class="n"></i>Neutral (Blackwater)</span></p><svg id="ln" height="230" role="img" aria-label="Daily price of ${esc(x.name)}"></svg><ol id="evkey"></ol>
+  <section><div class="hd"><h3>Price history</h3>${rangeBar()}</div><p id="lk" class="lk" hidden><span><i></i>${esc(S.faction==='horde'?'Horde':'Alliance')}</span><span><i class="n"></i>Neutral (Blackwater)</span></p><svg id="ln" height="230" role="img" aria-label="Price of ${esc(x.name)} over time"></svg><p id="lnn" class="cap"></p><ol id="evkey"></ol>
    <details><summary>Daily prices as a table</summary><div class="scroll"><table><thead><tr><th>Day</th><th>Price</th><th>Listed</th></tr></thead><tbody>${(M.hist[id]||[]).map((q,i)=>q?`<tr><td>${day(M.allDays[i])}</td><td>${gold(q[M.mk])}</td><td>${Math.round(q[M.qy]).toLocaleString()}</td></tr>`:'').reverse().join('')}</tbody></table></div></details></section>
   <section><h3>Big swings and what was behind them</h3>${sw.length?`<ul class="sw">${sw.map(s=>`<li><b class="${s.d<0?'dn':'upp'}">${pct(Math.exp(s.d)-1)}</b><span>${day(s.ts)}</span><span>${causeText(x,s)}</span></li>`).join('')}</ul><p class="cap">A swing is a lasting change of about 20% or more between one three-day stretch and the next. Causes are matched on date and item type, so read them as likely, not proven.</p>`:'<p>No lasting change of 20% or more so far.</p>'}</section>`;
   $('w').onclick=()=>{watch=watch.includes(id)?watch.filter(i=>i!==id):[...watch,id];save('watch',watch);M.hours.delete(id);render()};
