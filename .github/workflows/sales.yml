@@ -1,0 +1,44 @@
+# Once an hour: looks at every auction on US PvP Alliance and counts what sold since the last look (tools/sales.js).
+# The auctions themselves stay in this workflow's cache. Only the counts per item are published, for the app to read.
+name: Sales
+on:
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+  push:
+    branches: ['claude/project-thread-xq4fzv']
+    paths: ['tools/sales.js', 'test/sales.js', '.github/workflows/sales.yml']
+permissions:
+  contents: read
+concurrency:
+  group: sales
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: node test/sales.js
+      - uses: actions/cache/restore@v5
+        with:
+          path: state
+          key: sales-${{ github.run_id }}
+          restore-keys: sales-
+      - run: node tools/sales.js state sales.json
+        env:
+          BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
+          BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
+      - uses: actions/cache/save@v5
+        if: hashFiles('state/state.json.gz') != ''
+        with:
+          path: state
+          key: sales-${{ github.run_id }}-${{ github.run_attempt }}
+      # One file on a branch of its own in the downloads repository, always as a single commit, so nothing old is kept.
+      - name: Publish the counts
+        if: hashFiles('sales.json') != ''
+        env:
+          TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+        run: |
+          mkdir out && mv sales.json out && cd out && git init -q -b sales-data && git add sales.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm 'Sales counts'
+          git push -qf "https://x-access-token:$TOKEN@github.com/Aceed22/auction-timing-downloads.git" sales-data

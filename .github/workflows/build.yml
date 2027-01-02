@@ -3,6 +3,7 @@ name: Build
 on:
   push:
     branches: ['**']
+    paths-ignore: ['tools/sales.js', 'test/sales.js', '.github/workflows/sales.yml', '.github/workflows/build.yml'] # not part of the app
   workflow_dispatch:
 permissions:
   contents: read
