@@ -124,6 +124,19 @@ do
   week.bad = 1; week.craft[1].bad = 1; ns.db.planId = "w"; ns.Show("plan"); run(); eq(texts():find("No longer makes money", 1, true) ~= nil, true, "check-up row"); dump(OUT .. "/ui-bad.json"); local bf = io.open(OUT .. "/ui-bad.json"); local bt = bf:read("*a"); bf:close(); eq(bt:find("One item no longer makes money", 1, true) ~= nil, true, "check-up note")
   ns.db.planId = "gone"; eq(ns.Plan(), today, "falls back"); fire("AUCTION_HOUSE_CLOSED")
 end
+-- reminders: a bell for each item, one message when the buying time starts, again at the next login, and quiet once it is bought
+do
+  local d = app(); local plan = d.plan; plan.id = "r"; plan.buy = { { key = "1", id = 13468, n = 2, max = 72700, when = "Sun", from = NOW - 100, at = NOW + 3600, to = NOW + 7200 }, { key = "2", id = 13463, n = 50, max = 3300, when = "Any day", from = 0 } }
+  for k, v in pairs(d) do ns.data[k] = v end; ns.data.plans = nil; ns.db.planId = nil; chat = {}
+  local function toast() return AuctionTimingReminder and AuctionTimingReminder:IsShown() or false end
+  local function bell(id) for _, r in ipairs(every()) do if r.bell and r.bell.shown and r.shown and r.icon and r.icon.id == id then return r.bell end end error("no bell for " .. id) end
+  ns.Show("shop"); run(); tick(); eq(toast(), false, "off until you switch one on"); bell(13468).scripts.OnClick(); run(); eq(ns.Reminded(plan.buy[1]), true); eq(ns.Reminded(plan.buy[2]), false); tick(); eq(toast(), false, "not before your play hours")
+  dump(OUT .. "/ui-bell.json"); NOW = NOW + 3700; tick(); eq(toast(), true, "time to buy"); eq(chat[#chat]:find("time to buy Black Lotus", 1, true) ~= nil, true); dumpframe(OUT .. "/ui-toast.json", AuctionTimingReminder); AuctionTimingReminder:Hide(); tick(); eq(toast(), false, "told once")
+  ns.CheckReminders(true); eq(toast(), true, "again at the next login"); AuctionTimingReminder:Hide(); incombat = true; ns.CheckReminders(true); eq(toast(), false, "not in combat"); incombat = false; tick(); eq(toast(), true, "after the fight"); AuctionTimingReminder:Hide()
+  C_AuctionHouse.ConfirmCommoditiesPurchase(13468, 2); fire("COMMODITY_PURCHASE_SUCCEEDED"); run(); ns.CheckReminders(true); eq(toast(), false, "bought")
+  ns.Show("shop"); run(); click("Remind me about all of these"); run(); eq(ns.Reminded(plan.buy[2]), true); tick(); eq(toast(), false, "already time: waits for the next login"); ns.CheckReminders(true); eq(toast(), true); AuctionTimingReminder:Hide()
+  click("Stop all reminders"); run(); ns.CheckReminders(true); eq(toast(), false, "switched off"); ns.data.house = "Horde"; ns.SetReminder({ plan.buy[2] }, true); ns.CheckReminders(true); eq(toast(), false, "other faction's auction house")
+end
 ns.data = { items = {}, recipes = {}, best = {}, watch = {} }; for _, k in ipairs({ "plan", "shop", "mine", "own", "craft", "learn", "cd", "items", "profit" }) do ns.Show(k); run() end
 -- write a saved file the way the game does, for the app's reader
 local function ser(v, t) if type(v) ~= "table" then return type(v) == "string" and ("%q"):format(v) or tostring(v) end; local o = {}; for i, x in ipairs(v) do o[#o + 1] = ser(x) .. ", -- [" .. i .. "]\n" end; for k, x in pairs(v) do if not (type(k) == "number" and k >= 1 and k <= #v and k % 1 == 0) then o[#o + 1] = "[" .. (type(k) == "string" and ("%q"):format(k) or k) .. "] = " .. ser(x) .. ",\n" end end; return "{\n" .. table.concat(o) .. "}" end

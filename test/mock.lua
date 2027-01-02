@@ -62,13 +62,13 @@ function R:SetVerticalScroll(v) self.off = v end function R:GetVerticalScroll() 
 function R:RegisterEvent(e) frames[e] = frames[e] or {}; frames[e][self] = true end
 function R:RegisterUnitEvent(e) self:RegisterEvent(e) end
 function R:SetEnabled() end
-for _, k in ipairs({ "SetTextureSliceMargins", "SetTextureSliceMode", "ClearTextureSlice", "SetTexCoord", "EnableMouse", "EnableMouseWheel", "SetFrameStrata", "SetToplevel", "SetClampedToScreen", "SetMovable", "RegisterForDrag", "SetAutoFocus", "SetSpacing", "SetFrameLevel", "SetNumeric", "SetMaxLetters", "HighlightText" }) do R[k] = function() end end
+for _, k in ipairs({ "SetTextureSliceMargins", "SetDesaturated", "SetTextureSliceMode", "ClearTextureSlice", "SetTexCoord", "EnableMouse", "EnableMouseWheel", "SetFrameStrata", "SetToplevel", "SetClampedToScreen", "SetMovable", "RegisterForDrag", "SetAutoFocus", "SetSpacing", "SetFrameLevel", "SetNumeric", "SetMaxLetters", "HighlightText" }) do R[k] = function() end end
 UIParent = new("Root", "UIParent"); UIParent.w, UIParent.h = 820, 580
 Minimap = new("Frame", "Minimap", UIParent); Minimap:SetSize(140, 140); Minimap.shown = false
 function CreateFrame(k, n, p) return new(k, n, p) end
 function fire(e, ...) for f in pairs(frames[e] or {}) do f.scripts.OnEvent(f, e, ...) end end
-local timers = {}; function run() for _ = 1, 20 do local t = timers; timers = {}; if #t == 0 then return end for _, f in ipairs(t) do f() end end end
-C_Timer = { After = function(_, f) timers[#timers + 1] = f end, NewTicker = function() end }
+local timers = {}; local tickers = {}; function tick() for _, f in ipairs(tickers) do f() end run() end; function run() for _ = 1, 20 do local t = timers; timers = {}; if #t == 0 then return end for _, f in ipairs(t) do f() end end end
+C_Timer = { After = function(_, f) timers[#timers + 1] = f end, NewTicker = function(_, f) tickers[#tickers + 1] = f end }
 chat = {}; DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) chat[#chat + 1] = plain(m) end }
 SlashCmdList, UISpecialFrames = {}, {}
 Enum = { UITextureSliceMode = { Stretched = 0 }, TooltipDataType = { Item = 0 }, BagIndex = { Backpack = 0, Bag_1 = 1, CharacterBankTab_1 = 6, AccountBankTab_1 = 15, Characterbanktab = -2 } }
@@ -100,6 +100,9 @@ function load_addon(dir) local ns = {}; for l in io.lines(dir .. "/AuctionTiming
 -- dump what is visible
 local function esc(s) return (s:gsub('[%c"\\]', function(c) return ("\\u%04x"):format(c:byte()) end)) end
 local ORDER = { BACKGROUND = 1, BORDER = 2, ARTWORK = 3, OVERLAY = 4 }
+function every() return all end
+function dumpframe(file, root) local w = AuctionTimingWindow; AuctionTimingWindow = root; dump(file); AuctionTimingWindow = w end
+incombat = false; InCombatLockdown = function() return incombat end
 function dump(file) local out = {}
   local function walk(f, a, clip) if not f.shown then return end; a = a * f.alpha
     if f.kind == "ScrollFrame" then local x, y, w, h = f:Rect(); clip = ("[%g,%g,%g,%g]"):format(x, y, w, h) end

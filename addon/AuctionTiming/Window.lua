@@ -95,6 +95,7 @@ local function search(rows)
   if api.MultiSearchAdvanced then ok = pcall(api.MultiSearchAdvanced, ADDON, terms) else ok = pcall(api.MultiSearchExact, ADDON, names) end
   if not ok then ns.Print("Auctionator couldn’t start that search. Open the auction house and try again.") end
 end
+local BELL = "Interface\\Icons\\INV_Misc_Bell_01"
 PAGES.shop = { "Shopping list", "Interface\\Icons\\INV_Misc_Bag_10", function()
   if noData() then return end
   local plans = ns.Going()
@@ -112,6 +113,8 @@ PAGES.shop = { "Shopping list", "Interface\\Icons\\INV_Misc_Bag_10", function()
   else
     list:Note(Auctionator and "Open the auction house to search for these with one click." or "With Auctionator installed you can search for these with one click, and see prices from your own scans.")
   end
+  local every = true; for _, r in ipairs(all) do every = every and ns.Reminded(r) end
+  list:Row({ icon = BELL, title = every and "Stop all reminders" or "Remind me about all of these", sub = every and "Every item below has a reminder" or "Or press the bell next to an item. You’re told in the game when it’s time to buy.", onClick = function() ns.SetReminder(all, not every) end })
   for _, g in ipairs(groups) do
     if #plans > 1 then list:Head(g.plan.title, "About " .. ns.Money(g.cost)) end
     local p = ns.Progress(g.plan)
@@ -120,7 +123,7 @@ PAGES.shop = { "Shopping list", "Interface\\Icons\\INV_Misc_Bag_10", function()
       list:Row({ item = r.id, title = ns.Name(r.id), qty = { key = g.plan.id .. r.key, n = left, set = function(n) ns.SetLeft(r, n); ns.Changed() end },
         sub = (r.table and "Crafting table · " or "") .. (p.want[r.key] and "Plan: " .. num(r.n) .. " · " or "") .. r.when .. (r.own and r.own > 0 and (" · you already have " .. num(r.own)) or ""),
         a = "Pay up to " .. ns.Money(r.max), b = now and ((scan and "Scan: " or "Now: ") .. ns.Money(now)) or "", aColour = now and (now <= r.max and C.good or C.hi) or C.ink,
-        frac = (ns.Want(r) - left) / ns.Want(r), onCheck = toggleDone("b" .. r.key, r), onClick = searchable() and function() search({ r }) end or nil, hint = searchable() and "Click to search in Auctionator" or nil })
+        frac = (ns.Want(r) - left) / ns.Want(r), bell = { on = ns.Reminded(r), hint = ns.Due(r) and "It’s already time to buy this, so you’re reminded each time you log in until it’s bought or ticked off." or "Tells you in the game when it’s time to buy, and each time you log in after that, until it’s bought or ticked off.", set = function(v) ns.SetReminder({ r }, v) end }, onCheck = toggleDone("b" .. r.key, r), onClick = searchable() and function() search({ r }) end or nil, hint = searchable() and "Click to search in Auctionator" or nil })
     end
   end
 end }
@@ -297,6 +300,7 @@ local OPTIONS = {
   { "Merchants" }, { "readFavor", "Save Merchant’s Favor prices", "Reads the recipes when you open a vendor that sells them for Favor" },
   { "Messages" },
   { "loginSummary", "Say what is due today when you log in" }, { "cooldownChat", "Say when a cooldown is ready" }, { "cooldownSound", "Play a sound when a cooldown is ready" },
+  { "buySound", "Play a sound when it’s time to buy", "For items with the bell switched on in the shopping list" },
   { "Window" }, { "minimap", "Show the minimap button" },
 }
 local function buildSettings(parent)
@@ -406,7 +410,7 @@ function ns.MinimapButton()
 end
 
 function ns.Login()
-  ns.MinimapButton()
+  ns.MinimapButton(); ns.StartReminders()
   C_Timer.After(6, function()
     if not ns.On("loginSummary") then return end
     local buy, sell = 0, 0

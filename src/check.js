@@ -84,5 +84,8 @@ function planAlerts(){const l=[];if(!plans.length)return l;
   if(M.nhouse&&!M.nall&&here().some(p=>!over(p)&&/^n/.test(p.type))){const m=M;if(!m.nwait){m.nwait=1;neutralAll().then(()=>{if(M===m){recheck();checkAlerts();push();if(S.tab==='plan')planList()}}).catch(()=>{})}}
   for(const p of here()){const c=checks().get(p.id);if(c?.bad.length)l.push({p,bad:c.bad,key:'plan'+p.id+c.bad.map(o=>o.r.id).sort().join()})}return l}
 document.addEventListener('click',e=>{const b=e.target.closest?.('[data-gp]');if(!b)return;openPlan=b.dataset.gp;S.tab='plan';render();document.querySelector(`[data-pl="${CSS.escape(openPlan)}"]`)?.scrollIntoView()});
+// The first and last time a row can be bought, within your play hours. The addon's reminders go by these.
+function buyTimes(r,p){if(!r.from)return r;const h=[];for(let d=0;d<(p.goal==='faire'?4:1);d++)h.push(...hrsIn(r.from+d*DAY,1));return h.length?{...r,at:h[0],to:h.at(-1)+3600}:r}
 // The plans as the addon gets them, with a mark on each row that no longer pays.
-const plansOut=()=>here().map(p=>{const bad=new Set((checks().get(p.id)?.bad||[]).map(o=>o.r.id));if(!bad.size)return p;const mark=r=>bad.has(r.id)&&!r.sub?{...r,bad:1}:r;return {...p,bad:bad.size,...(p.craft?.length?{craft:p.craft.map(mark)}:{buy:p.buy.map(mark)})}});
+const plansOut=()=>here().map(p=>{const bad=new Set((checks().get(p.id)?.bad||[]).map(o=>o.r.id)),mark=r=>bad.has(r.id)&&!r.sub?{...r,bad:1}:r,buy=p.buy.map(r=>buyTimes(r,p)),cr=p.craft?.length;
+  return {...p,buy:cr?buy:buy.map(mark),...(bad.size?{bad:bad.size}:{}),...(cr?{craft:p.craft.map(mark)}:{})}});

@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 ns.DEFAULTS = {
   tooltips = true, tipDays = true, tipPrices = true, tipCraft = true, tipOwned = true,
-  scanBags = true, trackProfit = true, openAtAuction = true, cooldownChat = true, cooldownSound = false,
+  scanBags = true, trackProfit = true, openAtAuction = true, cooldownChat = true, cooldownSound = false, buySound = true,
   loginSummary = true, auctionCheck = true, readFavor = true, minimap = true,
 }
 ns.data = { items = {}, recipes = {}, best = {}, watch = {} }
@@ -198,17 +198,19 @@ SLASH_AUCTIONTIMING1, SLASH_AUCTIONTIMING2 = "/at", "/auctiontiming"
 SlashCmdList.AUCTIONTIMING = function() ns.Toggle() end
 
 local f = CreateFrame("Frame")
-f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("PLAYER_LOGIN")
-f:SetScript("OnEvent", function(_, event, arg)
+f:RegisterEvent("ADDON_LOADED"); f:RegisterEvent("PLAYER_LOGIN"); f:RegisterEvent("PLAYER_ENTERING_WORLD")
+f:SetScript("OnEvent", function(_, event, arg, reload)
   if event == "ADDON_LOADED" and arg == ADDON then
     local db = type(AuctionTimingDB) == "table" and AuctionTimingDB or {}
     AuctionTimingDB, ns.db = db, db
     db.v = 1
-    for _, k in ipairs({ "settings", "chars", "sales", "buys", "seen", "crafted", "scan", "craftInfo", "expired", "progressOf", "deposit", "vendor", "favor" }) do db[k] = db[k] or {} end
+    for _, k in ipairs({ "settings", "chars", "sales", "buys", "seen", "crafted", "scan", "craftInfo", "expired", "progressOf", "deposit", "vendor", "favor", "remind", "rang" }) do db[k] = db[k] or {} end
     if db.progress then db.progressOf[db.progress.id or ""] = db.progressOf[db.progress.id or ""] or db.progress; db.progress = nil end -- before 1.7 there was one plan
     for id, p in pairs(db.progressOf) do if (p.seen or time()) < time() - 60 * 86400 then db.progressOf[id] = nil end end
     for k, v in pairs(ns.DEFAULTS) do if db.settings[k] == nil then db.settings[k] = v end end
     if type(AuctionTimingData) == "table" and AuctionTimingData.v == 1 then ns.data = AuctionTimingData end
+  elseif event == "PLAYER_ENTERING_WORLD" then
+    if reload then ns.reloaded = true end
   elseif event == "PLAYER_LOGIN" then
     local name, realm = UnitFullName("player")
     realm = realm or GetRealmName() or ""

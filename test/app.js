@@ -39,6 +39,9 @@ function save(R){const now=Math.floor(Date.now()/1000),sp=n=>R.find(r=>r.name===
     swapCraft(plans[0],B,null);o.gone=plans[0].sell.map(r=>r.id).join()===String(F);swapBack();plans[0].keep={[B]:1};recheck();o.kept=bad().length;
     dn();up.forEach(f=>f());plans=k0;gp=g0;save('plan',gp);savePlans();resetPlans();checkAlerts(true);return o});
   assert.deepEqual(ck1,{calm:0,same:true,warn:true,typed:2,box:true,out:true,text:true,after:true,back:true,gone:true,kept:0},'plan check-up');
+  // Buying times for the addon's reminders keep to the play hours.
+  const bt=await p.evaluate(()=>{const was=play,f=today0()+2*DAY;play={on:true,week:Array(7).fill([18,22]),days:{}};const r=buyTimes({from:f},{goal:'week'}),o=[local(r.at).getUTCHours(),r.to-r.at>=3600&&r.to<=f+DAY,r.at>=f,buyTimes({from:0},{}).at===undefined];play=was;return o});
+  assert.deepEqual(bt,[18,true,true,true],'reminder times');
   // Darkmoon decks: Faire dates, the sums for one deck and what to do at each point of the month.
   const df=await p.evaluate(()=>{const o={},d=DECKS[0],at=s=>T(s)+43200;o.when=faires(T('2026-11-01'),6).map(f=>dspan([f.mon,f.sun]));
     const keep=[...d.cards,d.deck].map(i=>[M.it.get(i),{...M.it.get(i)}]),h=M.hist[d.deck];d.cards.forEach(i=>Object.assign(M.it.get(i),{minp:1e5,qty:20}));Object.assign(M.it.get(d.deck),{minp:9e5,qty:20});
