@@ -1,5 +1,5 @@
 // Date of the last patch-note check. The weekly check updates it.
-const NEWS_CHECKED='2027-01-01';
+const NEWS_CHECKED='2027-01-02';
 // News that moves prices. d = date posted, step = first full day prices reacted (UTC), dir = expected direction.
 // win = days around `step` in which a swing may be put down to it. Add new entries at the top.
 const BLUE='https://worldofwarcraft.blizzard.com/en-us/news/24315281';
