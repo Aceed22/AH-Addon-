@@ -25,6 +25,13 @@ function save(R){const now=Math.floor(Date.now()/1000),sp=n=>R.find(r=>r.name===
     for(const f of [0,20]){h[i][M.mk]=f?hi*f:k;drawLine(s,x);const top=Math.max(...[...s.querySelectorAll('.ya')].map(t=>parseInt(t.textContent.replace(/,/g,''))*1e4)),up=[...s.querySelectorAll('.upt')].map(t=>t.textContent);o.push(f?up.includes('up to '+gold(hi*20)):top>=hi&&!up.length)}h[i][M.mk]=k;drawLine(s,x);return o});
   assert.deepEqual(gr,[true,true],'chart scale');assert.equal(await p.locator('[data-rg]').count(),7);
   for(const [k,re] of [['d1',/Hourly/],['w1',/Hourly/],['y1',/start on/],['all',/^$/]]){await p.click(`[data-rg=${k}]`);await p.waitForSelector('#ln .ln');assert.match(await p.textContent('#lnn'),re,k);assert(!/NaN|undefined/.test(await p.innerHTML('#ln')),k)}
+  // Darkmoon decks: Faire dates, the sums for one deck and what to do at each point of the month.
+  const df=await p.evaluate(()=>{const o={},d=DECKS[0],at=s=>T(s)+43200;o.when=faires(T('2026-11-01'),6).map(f=>dspan([f.mon,f.sun]));
+    const keep=[...d.cards,d.deck].map(i=>[M.it.get(i),{...M.it.get(i)}]),h=M.hist[d.deck];d.cards.forEach(i=>Object.assign(M.it.get(i),{minp:1e5,qty:20}));Object.assign(M.it.get(d.deck),{minp:9e5,qty:20});
+    M.hist[d.deck]=M.allDays.map(t=>{const p=[];p[M.qy]=9;p[M.mk]=t===T('2026-12-12')?2e6:t===T('2026-12-14')?9e6:t===T('2026-12-17')?3e5:5e5;return p});
+    const r=s=>deckRow(d,faireNow(at(s)),at(s)),a=r('2026-12-28');o.a=[a.cards,a.hi,a.gain>1e6&&a.gain<=11e5,a.runs.length,a.runs[0].ld];o.act=['2026-12-15','2026-12-20','2027-01-02','2027-01-10'].map(s=>r(s).act);
+    M.it.get(d.cards[3]).qty=0;const g=r('2026-12-28');o.gone=[g.cards,g.gone.length,g.cost];M.hist[d.deck]=h;keep.forEach(([x,w])=>Object.assign(x,w));const b=CH[0].bags;CH[0].bags={...b,[d.cards[0]]:1};S.tab='faire';render();o.own=/You have 1 of the 8 cards/.test($('p-faire').innerText);o.bad=/NaN|undefined|Infinity/.test($('p-faire').innerHTML);CH[0].bags=b;return o});
+  assert.deepEqual(df,{when:['Nov 9 to 15','Dec 7 to 13','Jan 4 to 10','Feb 8 to 14','Mar 8 to 14','Apr 5 to 11'],a:[8e5,2e6,true,1,4],act:['Wait','Buy','Small gamble','Sell'],gone:[null,1,9e5],own:true,bad:false},'Darkmoon decks');
   // Deposits, your own sales and what to do with what you own.
   const ow=await p.evaluate(()=>{const x=M.it.get(RC.recipes.find(r=>r.name==='Flask of Distilled Wisdom').product),now=Date.now()/1000,keep=dk.saves,F=()=>{M.best=undefined;resetPlans()};F();const o={};
     o.dep=[2,8,24].map(h=>{cc.hrs=h;return depositOf(x)/vendorOf(x)});cc.hrs=24;o.neu=depositOf(x,true)/depositOf(x);const q=autoPlan(holdCands(),5e6);o.sum=Math.abs(q.gross-q.cut-q.dep-q.cost-q.profit)<1&&q.dep>0;

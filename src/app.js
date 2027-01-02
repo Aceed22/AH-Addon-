@@ -88,7 +88,8 @@ const gname=g=>GN[g]||'similar items';
 const prices=(id,all)=>{const h=M.hist[id];if(!h)return null;const a=h.map(p=>p?p[M.mk]:null);return all?a:a.slice(0,M.N)};
 const hits=(e,x)=>e.all||(e.m&&e.m.test(x.name))||(e.g&&e.g.includes(x.g));
 const breaks=x=>[...new Set(NEWS.filter(e=>e.step&&!e.soft&&hits(e,x)).map(e=>T(e.step)))];
-const liquid=x=>x.sold*x.mkt>2e5&&M.hist[x.id]&&M.hist[x.id].filter(p=>p&&p[M.qy]>=10).length>=Math.min(45,M.N*.8);
+// Darkmoon cards follow the monthly Faire, not the weekday, so they have their own page.
+const liquid=x=>!DM.has(x.id)&&x.sold*x.mkt>2e5&&M.hist[x.id]&&M.hist[x.id].filter(p=>p&&p[M.qy]>=10).length>=Math.min(45,M.N*.8);
 function fitOf(x){if(!M.fit.has(x.id)){const p=prices(x.id);M.fit.set(x.id,p?weekday(M.days,p,breaks(x)):null)}return M.fit.get(x.id)}
 function priorOf(g){
   if(!M.prior.has(g)){const f=[...M.it.values()].filter(x=>x.g===g&&liquid(x)).sort((a,b)=>b.sold*b.mkt-a.sold*a.mkt).slice(0,40).map(fitOf).filter(Boolean);
@@ -289,7 +290,7 @@ function drawLine(svg,x){
   else{const n=Math.round((t1-t0)/DAY),gap=[1,2,7,14,28,56,91,182].find(g=>n/g<=room)||365;for(let t=t1;t>=t0;t-=gap*DAY)ticks.push([t,fmt(t+DAY/2,n>300?{month:'short',year:'2-digit'}:{month:'short',day:'numeric'})])}
   const cut=[];for(const z of [v,nv||[]])for(const [t,a] of z)if(a>top){const o=cut.find(c=>Math.abs(X(c.t)-X(t))<80);if(!o)cut.push({t,a});else if(a>o.a){o.t=t;o.a=a}}
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
-  svg.innerHTML=Array.from({length:Math.round((top-bot)/step)+1},(_,k)=>bot+k*step).map(k=>`<line class="gr" x1="${L}" x2="${W-R}" y1="${Y(k)}" y2="${Y(k)}"/><text class="ya" x="${L-6}" y="${Y(k)+4}" text-anchor="end">${k?gold(k):'0'}</text>`).join('')
+  svg.innerHTML=(DM.has(x.id)?faireBands(X,t0,t1,Tp,H-B):'')+Array.from({length:Math.round((top-bot)/step)+1},(_,k)=>bot+k*step).map(k=>`<line class="gr" x1="${L}" x2="${W-R}" y1="${Y(k)}" y2="${Y(k)}"/><text class="ya" x="${L-6}" y="${Y(k)+4}" text-anchor="end">${k?gold(k):'0'}</text>`).join('')
     +ticks.map(([t,s])=>{const a=X(t);return `<text x="${a}" y="${H-5}" text-anchor="${a>W-R-26?'end':a<L+20?'start':'middle'}">${s}</text>`}).join('')
     +ev.map((o,k)=>`<line class="ev" x1="${X(o.t)}" x2="${X(o.t)}" y1="${Tp-6}" y2="${H-B}"/><circle class="evd" cx="${X(o.t)}" cy="${Tp-15}" r="9"/><text class="evn" x="${X(o.t)}" y="${Tp-11}" text-anchor="middle">${k+1}</text>`).join('')
     +(nv?`<path class="ln n" d="${trace(nv)}"/>`:'')+`<path class="ln" d="${trace(v)}"/><line class="cx" y1="${Tp}" y2="${H-B}" visibility="hidden"/><circle class="cd" r="5" visibility="hidden"/>`
@@ -305,14 +306,14 @@ function tip(t,x,y){const e=$('tip');e.hidden=!t;if(t){e.textContent=t;e.style.l
 function render(){
   if(!M)return;save('settings',{region:S.region,set:S.set,faction:S.faction,item:S.item,tab:S.tab,zone:S.zone});
   for(const b of document.querySelectorAll('[role=tab]')){const on=b.dataset.t===S.tab;b.setAttribute('aria-selected',on);$('p-'+b.dataset.t).hidden=!on}
-  $('wc').textContent=watch.length;({item:viewItem,watch:viewWatch,rank:viewRank,best:viewBest,plan:viewPlan,news:viewNews,learn:viewLearn,own:viewOwn,chars:viewChars})[S.tab]()}
+  $('wc').textContent=watch.length;({item:viewItem,watch:viewWatch,rank:viewRank,best:viewBest,plan:viewPlan,news:viewNews,learn:viewLearn,faire:viewFaire,own:viewOwn,chars:viewChars})[S.tab]()}
 const open=id=>{S.item=+id;S.tab='item';render();scrollTo(0,0)};
 const il=(id,name)=>`<button class="il" data-open="${id}">${ico(id)}${esc(name)}</button>`;
 // The game's own icons, from the address the price source names for them. One that doesn't load is left out.
 const pic=(n,c='')=>/^[\w' -]+$/.test(n||'')?`<img class="ic ${c}" src="https://wow.zamimg.com/images/wow/icons/large/${encodeURIComponent(n.toLowerCase())}.jpg" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">`:'';
 const ico=(id,c='')=>{const x=M?.it.get(id);return x?pic(x.icon,`q${x.q} ${c}`):''};
 document.addEventListener('error',e=>{if(e.target.matches?.('img.ic'))e.target.remove()},true);
-for(const [k,n] of Object.entries({item:'inv_misc_spyglass_03',watch:'inv_misc_spyglass_02',plan:'inv_misc_note_01',rank:'inv_misc_coin_01',best:'trade_alchemy',learn:'inv_scroll_03',own:'inv_misc_bag_08',chars:'inv_misc_grouplooking',news:'inv_misc_book_09'}))document.querySelector(`[data-t=${k}]`).insertAdjacentHTML('afterbegin',pic(n).replace('lazy','eager'));
+for(const [k,n] of Object.entries({item:'inv_misc_spyglass_03',watch:'inv_misc_spyglass_02',plan:'inv_misc_note_01',rank:'inv_misc_coin_01',best:'trade_alchemy',learn:'inv_scroll_03',faire:'inv_misc_ticket_tarot_stack_01',own:'inv_misc_bag_08',chars:'inv_misc_grouplooking',news:'inv_misc_book_09'}))document.querySelector(`[data-t=${k}]`).insertAdjacentHTML('afterbegin',pic(n).replace('lazy','eager'));
 
 const hourLine=(h,ts,k)=>{const w=k==='buy'?'Cheapest':'Highest',b=bestTime(ts,h,k);return b?`${w}${b.missed?' you can reach:':''} ${b.txt}`:`${w} around ${hr(h[k])}`};
 function viewItem(){
@@ -325,6 +326,7 @@ function viewItem(){
    <div class="sell"><h3>Sell</h3>${t?wk?`<p class="big">${wn(t.sell)}</p><p>${span(sd)}. ${near(t.e,t.sell,1).length?near(t.e,t.sell,1).map(k=>wn(k)).join(' and ')+' nearly as good.':''}</p>`:`<p class="big">Any day</p><p>Watch the price against its average instead.</p>`:'<p class="big">Too new</p><p>Check back in a few weeks.</p>'}<p id="sh" class="hrl"></p></div>
    <div class="now"><h3>Now</h3><p class="big">${gold(x.mkt)}</p><p>${vs==null?'':Math.abs(vs)<.08?'Close to its two-week price.':vs<0?`${pct(vs)} against its two-week price. A good time to buy, if the fall has stopped.`:`${pct(vs)} against its two-week price. A good time to sell.`}</p><p class="hrl">Cheapest listed ${gold(x.minp)} · ${x.qty.toLocaleString()} listed</p>${(q=>q?`<p class="hrl">Your Auctionator scan: ${gold(q.p)}, ${ago(q.t)}</p>`:'')(scanOf(id))}</div></div>
   ${t?`<p class="why">${badge(t.level)} ${wk?`${wn(t.sell)} beat ${wn(t.buy)} in ${t.hit} of ${t.n} past weeks, by about ${pct(t.gap)}. After the ${M.cut*100}% auction cut, buying and reselling leaves about ${pct(net)}.${net<=.01?' That is too little to flip, but it still helps when you buy for yourself.':''}`:`The best pair we can find is ${wn(t.buy)} to ${wn(t.sell)}, but it held in only ${t.hit} of ${t.n} weeks or similar items don’t show it.`}</p>`:''}
+  ${DM.has(id)?'<p class="vd">This follows the monthly Darkmoon Faire more than the weekday. <button class="txt" id="dmg">See Darkmoon decks</button></p>':''}
   <div id="neu"></div><div id="flip"></div><div id="craft"></div>
   <div class="two"><section><h3>By day of the week</h3>${t?bars([1,2,3,4,5,6,0].map(j=>t.e[j]),i=>wn((i+1)%7).slice(0,3),(t.buy+6)%7,(t.sell+6)%7):'<p>Not enough days yet.</p>'}<p class="cap">Against the item’s own average, with the general trend and hotfix drops taken out. Each bar is a 24-hour window that starts at ${clock(today0())} ${esc(zname())}, because the price source averages its days that way.</p></section>
   <section><h3>By hour, ${esc(zname())}</h3><div id="hb"><p>Loading…</p></div></section></div>
@@ -333,6 +335,7 @@ function viewItem(){
   <section><h3>Big swings and what was behind them</h3>${sw.length?`<ul class="sw">${sw.map(s=>`<li><b class="${s.d<0?'dn':'upp'}">${pct(Math.exp(s.d)-1)}</b><span>${day(s.ts)}</span><span>${causeText(x,s)}</span></li>`).join('')}</ul><p class="cap">A swing is a lasting change of about 20% or more between one three-day stretch and the next. Causes are matched on date and item type, so read them as likely, not proven.</p>`:'<p>No lasting change of 20% or more so far.</p>'}</section>`;
   $('w').onclick=()=>{watch=watch.includes(id)?watch.filter(i=>i!==id):[...watch,id];save('watch',watch);M.hours.delete(id);render()};
   if(can){$('cc').onchange=e=>{c.on=e.target.checked;c.off=!c.on;save('crafts',crafts);viewCraft(id);};viewCraft(id)}
+  if($('dmg'))$('dmg').onclick=()=>{S.tab='faire';render();scrollTo(0,0)};
   viewFlip(id);drawLine($('ln'),x);if($('nc')){$('nc').onchange=e=>{if(e.target.checked)neut[id]=1;else delete neut[id];save('neutral',neut);viewNeutral(id)};viewNeutral(id)}
   const m=M;hoursOf(id).then(h=>{if(M!==m||S.item!==id||S.tab!=='item'||!$('hb'))return;
     if(!h){$('hb').innerHTML='<p>Too few hourly prices.</p>';$('bh').textContent='';return}
@@ -704,5 +707,5 @@ const pick=i=>{if(res[i]){const id=res[i].id;q.value='';res=[];draw();q.blur();o
 q.oninput=find;q.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();hi=(hi+(e.key==='ArrowDown'?1:-1)+res.length)%(res.length||1);draw()}else if(e.key==='Enter')pick(hi);else if(e.key==='Escape'){q.value='';find()}};
 ls.onpointerdown=e=>{const l=e.target.closest('[data-i]');if(l){e.preventDefault();pick(+l.dataset.i)}};q.onblur=()=>{ls.hidden=true};q.onfocus=()=>{if(q.value)find()};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-open]');if(b)open(b.dataset.open)});
-for(const t of['pointerover','focusin'])document.addEventListener(t,e=>{const b=e.target.closest?.('.b');if(b){const r=b.getBoundingClientRect();tip(b.dataset.tip,r.left+r.width/2,r.top)}else if(!e.target.closest?.('#ln'))tip()});
-let rw=innerWidth;addEventListener('resize',()=>{if(innerWidth!==rw&&M&&S.tab==='item'&&$('ln')){rw=innerWidth;drawLine($('ln'),M.it.get(S.item))}});
+for(const t of['pointerover','focusin'])document.addEventListener(t,e=>{const b=e.target.closest?.('.b');if(b){const r=b.getBoundingClientRect();tip(b.dataset.tip,r.left+r.width/2,r.top)}else if(!e.target.closest?.('#ln,.dl'))tip()});
+let rw=innerWidth;addEventListener('resize',()=>{if(innerWidth!==rw&&M&&S.tab==='item'&&$('ln')){rw=innerWidth;drawLine($('ln'),M.it.get(S.item))}else if(innerWidth!==rw&&M&&S.tab==='faire'){rw=innerWidth;viewFaire()}});
