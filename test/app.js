@@ -40,9 +40,13 @@ function save(R){const now=Math.floor(Date.now()/1000),sp=n=>R.find(r=>r.name===
     dn();up.forEach(f=>f());plans=k0;gp=g0;save('plan',gp);savePlans();resetPlans();checkAlerts(true);return o});
   assert.deepEqual(ck1,{calm:0,same:true,warn:true,typed:2,box:true,out:true,text:true,after:true,back:true,gone:true,kept:0},'plan check-up');
   // How many to make: careful unless asked for more, and a broken hourly scan isn't counted as sales.
-  const am=await p.evaluate(()=>{const was=gp.amt,x=[...M.it.values()].find(x=>x.sold>200&&!ownOf(x)),n=k=>{gp.amt=k;return volume(x,null).n},o=[n(''),n('mid'),n('big')],s=salesOf(x);gp.amt=was;
+  const am=await p.evaluate(()=>{const was=gp.amt,x=[...M.it.values()].find(x=>x.sold>200&&!ownOf(x)&&!raidItem(x)),n=k=>{gp.amt=k;return volume(x,null).n},o=[n(''),n('mid'),n('big')],s=salesOf(x);gp.amt=was;
     return {up:o[0]<o[1]&&o[1]<=o[2]*1.01,low:o[0]<=s.lo*.1001,fell:fellIn([[0,0,0,0,100],[3600,0,0,0,90],[7200,0,0,0,10],[10800,0,0,0,88],[14400,0,0,0,80]])}});
   assert.deepEqual(am,{up:true,low:true,fell:18},'amounts');
+  // Flasks sell more on raid nights, and your own number beats every estimate.
+  const rn=await p.evaluate(()=>{const x=M.it.get(13511),was=[gp.amt,cc.learn];gp.amt='';cc.learn=false;resetPlans();const lo=Math.min(salesOf(x).lo,salesOf(x).day),n=w=>volume(x,w).n/lo,o=[n(3)>.24,n(4)>.24,n(1)<.11,raidItem(M.names.find(x=>x.name==='Viridian Dye'))];
+    cando[13511]=50;const v=volume(x,1);o.push(v.n,volWarn(50,v,x.name),/You said you can sell 50/.test(volWarn(51,v,x.name)),todayCap(x,null,1).n);delete cando[13511];[gp.amt,cc.learn]=was;resetPlans();return o});
+  assert.deepEqual(rn,[true,true,true,false,50,null,true,50],'raid nights and your own number');
   // Buying times for the addon's reminders keep to the play hours.
   const bt=await p.evaluate(()=>{const was=play,f=today0()+2*DAY;play={on:true,week:Array(7).fill([18,22]),days:{}};const r=buyTimes({from:f},{goal:'week'}),o=[local(r.at).getUTCHours(),r.to-r.at>=3600&&r.to<=f+DAY,r.at>=f,buyTimes({from:0},{}).at===undefined];play=was;return o});
   assert.deepEqual(bt,[18,true,true,true],'reminder times');
